@@ -30,6 +30,7 @@ ERL_NIF_TERM nif_tp_reduce(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_tp_close(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_tp_bootstrap_selftest(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_tp_stats(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
+ERL_NIF_TERM nif_tp_profile(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 
 /* For the model loader: the rank's group devices (world entries, then
  * NULL) and a reference keeping the rank alive while the model lives;

@@ -94,7 +94,9 @@ decode(Pid, Tokens) -> gen_server:call(Pid, {decode, Tokens}, infinity).
 %% same call): `{decode, Seq, Tokens, AllRows}' (logits summed over the
 %% group), `{cp, Src, Dst}', `{drop, Seq}', `{trim, Seq, Keep}' (keep
 %% the first Keep positions), `{pos_max, Seq}', `{diag, arm | read |
-%% perf}' (erllama_nif:ctx_diag/2). Returns `{Ms, Result}'.
+%% perf | nextn1 | nextn0}' (erllama_nif:ctx_diag/2), `{profile, Bool}'
+%% (erllama_nif:tp_profile/2; stats/1 reports the sums). Returns `{Ms,
+%% Result}'.
 -spec seq_op(pid(), tuple()) -> {number(), term()}.
 seq_op(Pid, Op) -> gen_server:call(Pid, {seq_op, Op}, infinity).
 
@@ -197,8 +199,8 @@ handle_call({load, Path, {MOpts, COpts}}, _From, #state{handle = H} = S) ->
     reply_loaded(load_with(Path, MOpts#{tp_rank => H}, split_context_opts(COpts)), split, S);
 handle_call({decode, Tokens}, _From, #state{ctx = C} = S) when C =/= undefined ->
     {reply, erllama_nif:tp_decode(C, Tokens), S};
-handle_call({seq_op, Op}, _From, #state{ctx = C} = S) when C =/= undefined ->
-    {reply, timed(fun() -> seq_op_ctx(C, Op) end), S};
+handle_call({seq_op, Op}, _From, #state{ctx = C, handle = H} = S) when C =/= undefined ->
+    {reply, timed(fun() -> seq_op_ctx(C, H, Op) end), S};
 handle_call({hosting, Req}, _From, S) ->
     hosting(Req, S);
 handle_call(follow_stats, _From, #state{seq = Seq, stale = St, duplicates = D} = S) ->
@@ -365,12 +367,13 @@ follow_kv(Cmd, #state{ctx = C, rank = R} = S) ->
     ok = erllama_tp_checkpoint:answer(Cmd, C, R),
     S.
 
-seq_op_ctx(C, {decode, Seq, Tokens, All}) -> erllama_nif:tp_decode_seq(C, Seq, Tokens, All);
-seq_op_ctx(C, {cp, Src, Dst}) -> erllama_nif:kv_seq_cp(C, Src, Dst);
-seq_op_ctx(C, {drop, Seq}) -> erllama_nif:kv_seq_rm(C, Seq, 0, -1);
-seq_op_ctx(C, {trim, Seq, Keep}) -> erllama_nif:kv_seq_rm(C, Seq, Keep, -1);
-seq_op_ctx(C, {pos_max, Seq}) -> erllama_nif:kv_seq_pos_max(C, Seq);
-seq_op_ctx(C, {diag, Op}) -> erllama_nif:ctx_diag(C, Op).
+seq_op_ctx(_C, H, {profile, On}) -> erllama_nif:tp_profile(H, On);
+seq_op_ctx(C, _H, {decode, Seq, Tokens, All}) -> erllama_nif:tp_decode_seq(C, Seq, Tokens, All);
+seq_op_ctx(C, _H, {cp, Src, Dst}) -> erllama_nif:kv_seq_cp(C, Src, Dst);
+seq_op_ctx(C, _H, {drop, Seq}) -> erllama_nif:kv_seq_rm(C, Seq, 0, -1);
+seq_op_ctx(C, _H, {trim, Seq, Keep}) -> erllama_nif:kv_seq_rm(C, Seq, Keep, -1);
+seq_op_ctx(C, _H, {pos_max, Seq}) -> erllama_nif:kv_seq_pos_max(C, Seq);
+seq_op_ctx(C, _H, {diag, Op}) -> erllama_nif:ctx_diag(C, Op).
 
 timed(Fun) ->
     {Us, R} = timer:tc(Fun),

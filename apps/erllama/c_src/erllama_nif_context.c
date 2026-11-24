@@ -4,6 +4,7 @@
  * (arm_decode / classify_decode_error) and external aborts. */
 
 #include "erllama_nif_int.h"
+#include "erllama_mtp.h"
 #include "erllama_safe.h"
 
 #include <math.h>
@@ -92,6 +93,11 @@ ERL_NIF_TERM nif_ctx_diag(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         enif_make_map_put(env, out, enif_make_atom(env, "n_reallocs_diff"), enif_make_int(env, p.n_reallocs_diff), &out);
         enif_make_map_put(env, out, enif_make_atom(env, "n_eval"), enif_make_int(env, p.n_eval), &out);
         enif_make_map_put(env, out, enif_make_atom(env, "n_p_eval"), enif_make_int(env, p.n_p_eval), &out);
+    } else if (strcmp(op, "nextn1") == 0 || strcmp(op, "nextn0") == 0) {
+        /* Profiling: the nextn embeddings an MTP drafter reads (every
+         * rank of a split model must make the same call). */
+        erllama_mtp_target_nextn(c->ctx, op[5] == '1');
+        out = atom_ok;
     } else if (!c->diag) {
         out = erllama_error(env, atom_not_supported);
     } else if (strcmp(op, "arm") == 0) {

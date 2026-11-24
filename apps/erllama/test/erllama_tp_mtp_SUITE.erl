@@ -21,7 +21,7 @@
 -include_lib("stdlib/include/assert.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
--export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1]).
+-export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
 
 -define(NO_CACHE, #{
     min_tokens => infinity, cold_min_tokens => infinity, continued_interval => infinity
@@ -39,7 +39,7 @@
 -define(TOKENS, 250).
 
 all() ->
-    [mtp_decode, divergence_margin, rollback_state_matches].
+    [mtp_decode, divergence_margin, rollback_state_matches, verify_profile].
 
 init_per_suite(Config) ->
     case {erllama_tp_hosts:hosts(), os:getenv("ERLLAMA_TP_GLM"), os:getenv("ERLLAMA_TP_GLM_MTP")} of
@@ -89,7 +89,7 @@ prompt_case(S, G, R0, I, Prompt) ->
         "prompt ~b: ordinary ~.1f tokens/s (first token ~.1f ms); MTP ~.1f tokens/s (first token ~.1f ms), ~b tokens, ~p~n"
         "  rounds ~b, drafted ~b, accepted ~b (~.3f a draft, ~.2f tokens a round); after a rejection ~b rounds accepted ~b (~.3f a draft)~n"
         "  a round: draft ~.2f ms, verify ~.2f ms (of which the drafter's catch-up ~.2f ms), rollback ~.2f ms; misaligned ~b, catch-up failures ~b~n"
-        "  request stats ~p; same text for ~b of ~b bytes",
+        "  target graphs reused ~b of ~b decodes; request stats ~p; same text for ~b of ~b bytes",
         [
             I,
             rate(A),
@@ -112,6 +112,8 @@ prompt_case(S, G, R0, I, Prompt) ->
             PerRound(rollback_us),
             maps:get(misaligned, K),
             maps:get(process_failures, K),
+            maps:get(target_reused, K, 0),
+            maps:get(target_evals, K, 0),
             maps:get(speculative, maps:get(stats, B, #{}), none),
             Same,
             byte_size(maps:get(text, A))
@@ -185,7 +187,7 @@ rollback_state_matches(Config) ->
         _ = run(S, G, hd(Prompts), 16, ?MTP),
         [live_rounds(S, G, R0, P) || P <- Prompts]
     end),
-    Checks = with_group(Config, fun(G) ->
+    Checks = with_group(Config, ?COPTS, fun(G) ->
         lists:append([[replay(G, P, B, T) || T <- Targets] || {P, B, Targets} <- Live])
     end),
     ct:pal(
@@ -245,10 +247,151 @@ replay(
     Diff = lists:max([abs(V - logit(Fresh, Id)) || {Id, V} <- Live]),
     {Why, AfterRej, Pos + Row, Row, {LiveTok, argmax(Fresh)}, V1 - V2, Diff}.
 
+%% Where the verify batch's time goes, in a fresh group, one sequence
+%% after a 100-token prompt: a 1-row decode, a 3-row one with the last
+%% row's logits only, and a 3-row one with every row's (the MTP verify),
+%% with the nextn embeddings the drafter reads off and on, and with
+%% recurrent-state snapshots (n_rs_seq 2) and without (0). For each: the
+%% step's wall time (the slowest rank), each rank's llama_decode and the
+%% logits sum over the group, graph reuse, and in a separate profiled
+%% pass (which waits on the GPU around every in-graph reduction, so it is
+%% slower) the compute before the reductions and the reductions. Then the
+%% latency of a reduction as small as a top-1 exchange against the full
+%% 3-row logits sum.
+verify_profile(Config) ->
+    %% ERLLAMA_TP_PROFILE_RS: the n_rs_seq values to profile (default
+    %% "2,0").
+    Rss = [
+        list_to_integer(V)
+     || V <- string:lexemes(os:getenv("ERLLAMA_TP_PROFILE_RS", "2,0"), ",")
+    ],
+    Rows = lists:append([
+        with_group(Config, maps:put(n_rs_seq, Rs, ?COPTS), fun(G) -> profile_group(G, Rs) end)
+     || Rs <- Rss
+    ]),
+    ct:pal(
+        "{n_rs_seq, nextn, {rows, distinct tokens}, all rows out, wall ms, decode ms per rank, logits sum ms (rank 0), graphs reused/decodes, reductions a decode, profiled: compute ms per rank, reductions ms per rank, wall ms; wall ms without the reductions}:~n~p",
+        [[R || R <- Rows, is_tuple(R), tuple_size(R) =:= 13]]
+    ),
+    ct:pal("reduction latency (mean us per rank) {values, us}: ~p", [
+        [R || {latency, _, _} = R <- Rows]
+    ]).
+
+profile_group(#{peer0 := P0, path := Path, ranks := Ranks} = G, Rs) ->
+    Text = iolist_to_binary(lists:duplicate(10, hd(dec_prompts()))),
+    Prompt = lists:sublist(peer:call(P0, erllama_tp_glm_ref, tokenize, [Path, Text]), 100),
+    {_, {ok, L0}} = op(G, {decode, 0, Prompt, false}),
+    T = argmax(L0),
+    NVocab = byte_size(L0) div 4,
+    %% `same': one token repeated (every row routes to the same experts);
+    %% `distinct': three different tokens, as a verify batch has.
+    Distinct = lists:sublist(lists:usort(Prompt), 3),
+    Shapes = [
+        profile_shape(G, Rs, Nextn, N, All, Toks)
+     || Nextn <- [nextn0, nextn1],
+        {N, All, Toks} <- [
+            {1, false, [T]},
+            {3, false, [T, T, T]},
+            {3, true, [T, T, T]},
+            {3, false, Distinct},
+            {3, true, Distinct}
+        ]
+    ],
+    _ = op(G, {diag, nextn0}),
+    Lat = [
+        {latency, V,
+            erllama_tp_hosts:parallel([
+                fun() -> peer:call(P, erllama_tp_rank, time_reduce, [R, V, 50], 600000) end
+             || {P, R} <- Ranks
+            ])}
+     || V <- [8, 3 * NVocab]
+    ],
+    Shapes ++ Lat.
+
+profile_shape(#{ranks := Ranks} = G, Rs, Nextn, N, All, Toks) ->
+    {_, ok} = op(G, {diag, Nextn}),
+    _ = [timed_decode(G, Toks, All) || _ <- lists:seq(1, 3)],
+    Pa = perf_ranks(G),
+    Runs = [timed_decode(G, Toks, All) || _ <- lists:seq(1, 20)],
+    Pb = perf_ranks(G),
+    Reused = lists:min([
+        maps:get(n_reused, B) - maps:get(n_reused, A)
+     || {A, B} <- lists:zip(Pa, Pb)
+    ]),
+    Ka = rank_stats(Ranks),
+    _ = [
+        {_, ok} = peer:call(P, erllama_tp_rank, seq_op, [R, {profile, true}], 60000)
+     || {P, R} <- Ranks
+    ],
+    Prof = [timed_decode(G, Toks, All) || _ <- lists:seq(1, 10)],
+    _ = [
+        {_, ok} = peer:call(P, erllama_tp_rank, seq_op, [R, {profile, false}], 60000)
+     || {P, R} <- Ranks
+    ],
+    Kb = rank_stats(Ranks),
+    _ = [
+        {_, ok} = peer:call(P, erllama_tp_rank, seq_op, [R, {profile, skip}], 60000)
+     || {P, R} <- Ranks
+    ],
+    Skip = [timed_decode(G, Toks, All) || _ <- lists:seq(1, 10)],
+    _ = [
+        {_, ok} = peer:call(P, erllama_tp_rank, seq_op, [R, {profile, false}], 60000)
+     || {P, R} <- Ranks
+    ],
+    D = [maps:map(fun(K, V) -> (V - maps:get(K, A)) / 10 end, B) || {A, B} <- lists:zip(Ka, Kb)],
+    {
+        Rs,
+        Nextn,
+        {N, length(lists:usort(Toks))},
+        All,
+        median([W || {W, _, _} <- Runs]),
+        [median([lists:nth(I, Ds) || {_, Ds, _} <- Runs]) || I <- lists:seq(1, length(Ranks))],
+        median([Rd || {_, _, Rd} <- Runs]),
+        {Reused, 20},
+        maps:get(reductions, hd(D)),
+        [round1(maps:get(compute_us, X) / 1000) || X <- D],
+        [round1(maps:get(reduce_us, X) / 1000) || X <- D],
+        median([W || {W, _, _} <- Prof]),
+        median([W || {W, _, _} <- Skip])
+    }.
+
+%% One decode on every rank: the slowest rank's wall ms, each rank's
+%% llama_decode ms, rank 0's logits-sum ms.
+timed_decode(#{ranks := Ranks}, Toks, All) ->
+    Res = erllama_tp_hosts:parallel([
+        fun() -> peer:call(P, erllama_tp_rank, seq_op, [R, {decode, 0, Toks, All}], 600000) end
+     || {P, R} <- Ranks
+    ]),
+    [{_, {ok, _, _, Red0}} | _] = Res,
+    {
+        round1(lists:max([Ms || {Ms, _} <- Res])),
+        [round1(Du / 1000) || {_, {ok, _, Du, _}} <- Res],
+        round1(Red0 / 1000)
+    }.
+
+rank_stats(Ranks) ->
+    [
+        maps:with(
+            [reductions, compute_us, reduce_us],
+            element(2, peer:call(P, erllama_tp_rank, stats, [R], 60000))
+        )
+     || {P, R} <- Ranks
+    ].
+
+perf_ranks(#{ranks := Ranks}) ->
+    [
+        element(2, peer:call(P, erllama_tp_rank, seq_op, [R, {diag, perf}], 60000))
+     || {P, R} <- Ranks
+    ].
+
+median(L) -> lists:nth((length(L) + 1) div 2, lists:sort(L)).
+
+round1(X) -> round(X * 10) / 10.
+
 trace(S, R0, Op) ->
     peer:call(S, gen_server, call, [R0, {hosting, {mtp, Op}}, 60000], 70000).
 
-with_group(Config, Fun) ->
+with_group(Config, COpts, Fun) ->
     Hosts = ?config(hosts, Config),
     Model = ?config(model, Config),
     erllama_tp_hosts:with_serving(Hosts, fun(S) ->
@@ -263,14 +406,17 @@ with_group(Config, Fun) ->
                             P,
                             erllama_tp_rank,
                             load,
-                            [R, erllama_tp_hosts:home(P, Model), {model_opts(), ?COPTS}],
+                            [R, erllama_tp_hosts:home(P, Model), {model_opts(), COpts}],
                             3600000
                         )
                     end
                  || {P, R} <- Ranks
                 ])
             ],
-            Fun(#{ranks => Ranks})
+            ok = erllama_tp_hosts:load_module(hd(Peers), erllama_tp_glm_ref),
+            Fun(#{
+                ranks => Ranks, peer0 => hd(Peers), path => erllama_tp_hosts:home(hd(Peers), Model)
+            })
         after
             erllama_tp_hosts:stop_ranks(Ranks),
             [catch peer:stop(P) || P <- Peers]

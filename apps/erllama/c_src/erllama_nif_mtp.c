@@ -249,6 +249,12 @@ ERL_NIF_TERM nif_mtp_stats(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
     map = put_u64(env, map, "process_calls", k.process_calls);
     map = put_u64(env, map, "process_failures", k.process_failures);
     map = put_u64(env, map, "process_us", k.process_us);
+    /* The target's graph reuse: a verify batch should reuse its graph. */
+    if (r->ctx_res->ctx) {
+        struct llama_perf_context_data p = llama_perf_context(r->ctx_res->ctx);
+        map = put_u64(env, map, "target_reused", (uint64_t) (p.n_reused < 0 ? 0 : p.n_reused));
+        map = put_u64(env, map, "target_evals", (uint64_t) (p.n_eval < 0 ? 0 : p.n_eval));
+    }
     pthread_mutex_unlock(&r->ctx_res->mu);
     return map;
 }
