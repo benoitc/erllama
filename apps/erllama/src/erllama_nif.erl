@@ -869,8 +869,11 @@ nif_kv_seq_pos_max(_Ctx, _Seq) -> erlang:nif_error(nif_not_loaded).
 %% them as `{Name, Type, [Ne0, Ne1, Ne2, Ne3]}' and disarms. `perf'
 %% (any context): llama.cpp's graph reuse and reallocation counters.
 %% `nextn1' / `nextn0' (any context, profiling): turn on or off the
-%% nextn embeddings an MTP drafter reads.
--spec ctx_diag(context_ref(), arm | read | perf | nextn1 | nextn0) ->
+%% nextn embeddings an MTP drafter reads. `moe_on' then `moe_rd' (with
+%% `diag_inputs'): the experts each MoE layer's rows selected in the last
+%% decode, as `{Layer, Tokens, K, Distinct}'; recording runs the step in
+%% pieces, so it is not for timing.
+-spec ctx_diag(context_ref(), arm | read | perf | nextn1 | nextn0 | moe_on | moe_rd) ->
     ok | list() | map() | {error, atom()}.
 ctx_diag(Ctx, Op) -> nif_ctx_diag(Ctx, Op).
 

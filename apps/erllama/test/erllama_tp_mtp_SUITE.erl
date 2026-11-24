@@ -22,6 +22,7 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
+-export([kernel_profile/1]).
 
 -define(NO_CACHE, #{
     min_tokens => infinity, cold_min_tokens => infinity, continued_interval => infinity
@@ -39,7 +40,7 @@
 -define(TOKENS, 250).
 
 all() ->
-    [mtp_decode, divergence_margin, rollback_state_matches, verify_profile].
+    [mtp_decode, divergence_margin, rollback_state_matches, verify_profile, kernel_profile].
 
 init_per_suite(Config) ->
     case {erllama_tp_hosts:hosts(), os:getenv("ERLLAMA_TP_GLM"), os:getenv("ERLLAMA_TP_GLM_MTP")} of
@@ -354,6 +355,145 @@ profile_shape(#{ranks := Ranks} = G, Rs, Nextn, N, All, Toks) ->
         median([W || {W, _, _} <- Prof]),
         median([W || {W, _, _} <- Skip])
     }.
+
+%% Per-kernel GPU time of one token, three repeated tokens and three
+%% distinct tokens (the prefix's greedy continuation, as a verify batch
+%% has), every decode from the same 100-token prefix (copied from a
+%% reference sequence, dropped after), reductions on, graphs warmed.
+%% Three groups, so no instrumentation overlaps the timing: a plain one
+%% for the wall time, one whose rank nodes run under `nsys launch' for
+%% both ranks' GPU timelines (nsys_summary.py), and one with
+%% `diag_inputs' for the experts each MoE layer's rows select.
+kernel_profile(Config) ->
+    {ok, Py} = file:read_file(filename:join(?config(data_dir, Config), "nsys_summary.py")),
+    os:unsetenv("ERLLAMA_TP_NSYS"),
+    Wall = with_group(Config, ?COPTS, fun(G) ->
+        [{Name, kp_wall(G, Toks, All)} || {Name, Toks, All} <- kp_shapes(G)]
+    end),
+    os:putenv("ERLLAMA_TP_NSYS", "1"),
+    {Traces, Gguf} =
+        try
+            with_group(Config, ?COPTS, fun(G) -> kp_traces(G, Py, ?config(model, Config)) end)
+        after
+            os:unsetenv("ERLLAMA_TP_NSYS")
+        end,
+    Routes = with_group(Config, maps:put(diag_inputs, true, ?COPTS), fun(G) ->
+        [{Name, kp_route(G, Toks, All)} || {Name, Toks, All} <- kp_shapes(G)]
+    end),
+    ct:pal("weights (nsys_summary.py gguf): ~p", [Gguf]),
+    [
+        ct:pal(
+            "~p: uninstrumented wall ~p ms, decode per rank ~p ms~n  experts selected per MoE layer (rank 0: mean, min, max; ranks agree ~p): ~p~n  rank 0 trace: ~p~n  rank 1 trace: ~p",
+            [
+                Name,
+                element(1, proplists:get_value(Name, Wall)),
+                element(2, proplists:get_value(Name, Wall)),
+                element(2, proplists:get_value(Name, Routes)),
+                element(1, proplists:get_value(Name, Routes)),
+                hd(proplists:get_value(Name, Traces)),
+                lists:last(proplists:get_value(Name, Traces))
+            ]
+        )
+     || {Name, _} <- Wall
+    ],
+    ok.
+
+%% The prefix on sequence 1, and the shapes to decode after it.
+kp_shapes(#{peer0 := P0, path := Path} = G) ->
+    Text = iolist_to_binary(lists:duplicate(10, hd(dec_prompts()))),
+    Prompt = lists:sublist(peer:call(P0, erllama_tp_glm_ref, tokenize, [Path, Text]), 100),
+    {_, ok} = op(G, {drop, 1}),
+    {_, {ok, L0}} = op(G, {decode, 1, Prompt, false}),
+    T1 = argmax(L0),
+    {_, ok} = op(G, {cp, 1, 0}),
+    {_, {ok, L1}} = op(G, {decode, 0, [T1], false}),
+    T2 = argmax(L1),
+    {_, {ok, L2}} = op(G, {decode, 0, [T2], false}),
+    T3 = argmax(L2),
+    {_, ok} = op(G, {drop, 0}),
+    [{one, [T1], false}, {same, [T1, T1, T1], true}, {distinct, [T1, T2, T3], true}].
+
+%% One decode of `Toks' from the prefix: copy it to sequence 0, decode,
+%% drop sequence 0.
+kp_once(G, Toks, All) ->
+    {_, ok} = op(G, {cp, 1, 0}),
+    R = timed_decode(G, Toks, All),
+    {_, ok} = op(G, {drop, 0}),
+    R.
+
+kp_wall(G, Toks, All) ->
+    _ = [kp_once(G, Toks, All) || _ <- lists:seq(1, 3)],
+    Runs = [kp_once(G, Toks, All) || _ <- lists:seq(1, 20)],
+    {
+        median([W || {W, _, _} <- Runs]),
+        [median([lists:nth(I, Ds) || {_, Ds, _} <- Runs]) || I <- [1, 2]]
+    }.
+
+kp_traces(#{ranks := Ranks, peer0 := P0} = G, Py, Model) ->
+    Indexed = lists:enumerate(0, Ranks),
+    [ok = peer:call(P, file, write_file, ["/tmp/erllama_nsys_summary.py", Py]) || {P, _} <- Ranks],
+    Traces = [
+        begin
+            _ = [kp_once(G, Toks, All) || _ <- lists:seq(1, 3)],
+            [
+                nsys(
+                    P,
+                    I,
+                    "start --session=erllama_tp~b -o /tmp/erllama_prof_~s_r~b --force-overwrite=true",
+                    [I, Name, I]
+                )
+             || {I, {P, _}} <- Indexed
+            ],
+            _ = [kp_once(G, Toks, All) || _ <- lists:seq(1, 10)],
+            [nsys(P, I, "stop --session=erllama_tp~b", [I]) || {I, {P, _}} <- Indexed],
+            {Name, [
+                summary(P, io_lib:format("trace /tmp/erllama_prof_~s_r~b.nsys-rep", [Name, I]))
+             || {I, {P, _}} <- Indexed
+            ]}
+        end
+     || {Name, Toks, All} <- kp_shapes(G)
+    ],
+    Base = erllama_tp_hosts:home(P0, filename:dirname(Model)),
+    Files = lists:sort(
+        peer:call(P0, filelib, wildcard, [filename:join(Base, "GLM-5.3-Flash-Q4_K-*.gguf")])
+    ),
+    {Traces, summary(P0, ["gguf" | [[" ", F] || F <- Files]])}.
+
+nsys(P, _I, Fmt, Args) ->
+    peer:call(P, os, cmd, ["nsys " ++ lists:flatten(io_lib:format(Fmt, Args)) ++ " 2>&1"], 600000).
+
+summary(P, Args) ->
+    Out = peer:call(
+        P,
+        os,
+        cmd,
+        [
+            "$HOME/erllama-tp/venv/bin/python -I /tmp/erllama_nsys_summary.py " ++
+                lists:flatten(Args)
+        ],
+        600000
+    ),
+    Last = lists:last([L || L <- string:lexemes(Out, "\n"), L =/= []]),
+    json:decode(list_to_binary(Last)).
+
+%% The experts each MoE layer's rows select in one decode from the
+%% prefix, on each rank.
+kp_route(#{ranks := Ranks} = G, Toks, All) ->
+    {_, ok} = op(G, {cp, 1, 0}),
+    {_, ok} = op(G, {diag, moe_on}),
+    _ = timed_decode(G, Toks, All),
+    Per = [
+        element(2, peer:call(P, erllama_tp_rank, seq_op, [R, {diag, moe_rd}], 60000))
+     || {P, R} <- Ranks
+    ],
+    {_, ok} = op(G, {drop, 0}),
+    Distinct = [D || {_, _, _, D} <- hd(Per)],
+    Stats =
+        case Distinct of
+            [] -> none;
+            _ -> {length(Distinct), mean(Distinct), lists:min(Distinct), lists:max(Distinct)}
+        end,
+    {lists:usort(Per) =:= [hd(Per)], Stats}.
 
 %% One decode on every rank: the slowest rank's wall ms, each rank's
 %% llama_decode ms, rank 0's logits-sum ms.
