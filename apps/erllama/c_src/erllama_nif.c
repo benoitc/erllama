@@ -575,6 +575,7 @@ static ErlNifFunc nif_funcs[] = {
     {"nif_tp_profile",         2, nif_tp_profile,         ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_tp_decode",          2, nif_tp_decode,          ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"nif_tp_decode_seq",      4, nif_tp_decode_seq,      ERL_NIF_DIRTY_JOB_IO_BOUND},
+    {"nif_tp_nll",             3, nif_tp_nll,             ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"nif_kv_seq_pos_max",     2, nif_kv_seq_pos_max,     ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_ctx_diag",           2, nif_ctx_diag,           ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_tp_follow",          2, nif_tp_follow,          ERL_NIF_DIRTY_JOB_IO_BOUND},

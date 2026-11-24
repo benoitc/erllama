@@ -985,6 +985,10 @@ extern "C" int erllama_tp_model_devices(ErlNifEnv *env, ERL_NIF_TERM term, ggml_
     return r->world;
 }
 
+extern "C" int erllama_tp_slot(void *keep) {
+    return static_cast<tp_rank *>(keep)->rank;
+}
+
 extern "C" void erllama_tp_model_released(void *keep) {
     auto *r = static_cast<tp_rank *>(keep);
     r->models--;

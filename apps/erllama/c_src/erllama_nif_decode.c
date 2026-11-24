@@ -1453,6 +1453,91 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
 }
 
 /* =========================================================================
+ * nif_tp_nll(Ctx, SeqId, Tokens) -> {ok, NllSum, Scored, Hits} | {error, _}
+ *
+ * Quality measurement: decode `Tokens' after what `SeqId' holds with
+ * every row out (logits summed over a split model's group, every rank
+ * making the same call), and score each row's prediction of the next
+ * token of `Tokens': the summed negative log-likelihood (natural log),
+ * how many were scored (length - 1) and how many were the row's
+ * argmax. The logits stay native.
+ * ========================================================================= */
+ERL_NIF_TERM nif_tp_nll(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
+    (void) argc;
+    erllama_context_t *c;
+    int seq;
+    if (!enif_get_resource(env, argv[0], CTX_RT, (void **) &c) || !enif_get_int(env, argv[1], &seq) ||
+        seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP) {
+        return enif_make_badarg(env);
+    }
+    llama_token *tokens = NULL;
+    int32_t n = 0;
+    int rc = read_token_list(env, argv[2], &tokens, &n);
+    if (rc != 1) return token_list_error(env, rc);
+    if (n < 2) {
+        if (tokens) enif_free(tokens);
+        return enif_make_badarg(env);
+    }
+    if (!erllama_lock_ctx(c)) {
+        enif_free(tokens);
+        return erllama_error(env, atom_released);
+    }
+    int32_t n_vocab = 0;
+    (void) erllama_ctx_vocab(c, &n_vocab);
+    long pos_max = erllama_safe_memory_seq_pos_max(c->ctx, seq);
+    if (n_vocab <= 0 || pos_max == -2 || erllama_first_oob_token(tokens, n, n_vocab) >= 0) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(tokens);
+        return erllama_error(env, n_vocab <= 0 || pos_max == -2 ? atom_exception : atom_invalid_token);
+    }
+    float *out = enif_alloc(sizeof(float) * (size_t) n * (size_t) n_vocab);
+    if (!out) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(tokens);
+        return erllama_error(env, atom_oom);
+    }
+    int frc = erllama_safe_forward_rows(c->ctx, seq, tokens, n, n_vocab, pos_max < 0 ? 0 : pos_max + 1, 1, out);
+    if (frc == 0) {
+        c->decode_ready = 1;
+        void *tp = c->model_res ? c->model_res->tp_rank : NULL;
+        if (tp && erllama_tp_reduce_host(tp, out, (size_t) n * (size_t) n_vocab) != 0) {
+            frc = -4;
+        }
+    }
+    pthread_mutex_unlock(&c->mu);
+    double nll = 0.0;
+    int64_t hits = 0;
+    if (frc == 0) {
+        for (int32_t i = 0; i + 1 < n; i++) {
+            const float *row = out + (size_t) i * (size_t) n_vocab;
+            int32_t best = 0;
+            for (int32_t v = 1; v < n_vocab; v++) {
+                if (row[v] > row[best]) {
+                    best = v;
+                }
+            }
+            double sum = 0.0;
+            for (int32_t v = 0; v < n_vocab; v++) {
+                sum += exp((double) row[v] - (double) row[best]);
+            }
+            nll += (double) row[best] + log(sum) - (double) row[tokens[i + 1]];
+            hits += best == tokens[i + 1] ? 1 : 0;
+        }
+    }
+    enif_free(out);
+    enif_free(tokens);
+    if (frc != 0) {
+        ERL_NIF_TERM why = frc == -2   ? atom_oom
+                           : frc == -3 ? atom_exception
+                           : frc == -4 ? enif_make_atom(env, "reduce_failed")
+                                       : atom_decode_failed;
+        return erllama_error(env, why);
+    }
+    return enif_make_tuple4(env, atom_ok, enif_make_double(env, nll), enif_make_int(env, n - 1),
+                            enif_make_int64(env, hits));
+}
+
+/* =========================================================================
  * nif_tp_decode_seq(Ctx, SeqId, Tokens, AllRows) ->
  *     {ok, LogitsF32Bin, DecodeUs, ReduceUs} | {error, Reason}
  *

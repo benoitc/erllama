@@ -22,7 +22,7 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
--export([kernel_profile/1]).
+-export([kernel_profile/1, quality_nll/1]).
 
 -define(NO_CACHE, #{
     min_tokens => infinity, cold_min_tokens => infinity, continued_interval => infinity
@@ -40,7 +40,14 @@
 -define(TOKENS, 250).
 
 all() ->
-    [mtp_decode, divergence_margin, rollback_state_matches, verify_profile, kernel_profile].
+    [
+        mtp_decode,
+        divergence_margin,
+        rollback_state_matches,
+        verify_profile,
+        kernel_profile,
+        quality_nll
+    ].
 
 init_per_suite(Config) ->
     case {erllama_tp_hosts:hosts(), os:getenv("ERLLAMA_TP_GLM"), os:getenv("ERLLAMA_TP_GLM_MTP")} of
@@ -398,6 +405,44 @@ kernel_profile(Config) ->
     ],
     ok.
 
+%% Quality on fixed held-out text (heldout.txt: the project's guides,
+%% not a speed prompt): 8 chunks of 512 tokens, each in a fresh
+%% sequence, the first 256 as context and the next 256 scored (every
+%% scored token sees at least 256 before it). Mean negative
+%% log-likelihood (nats), perplexity and how often the argmax is the
+%% next token, on the same tokens for every model.
+quality_nll(Config) ->
+    {ok, Text} = file:read_file(filename:join(?config(data_dir, Config), "heldout.txt")),
+    with_group(Config, ?COPTS, fun(#{peer0 := P0, path := Path} = G) ->
+        Toks = peer:call(P0, erllama_tp_glm_ref, tokenize, [Path, Text]),
+        ?assert(length(Toks) >= 8 * 512),
+        Chunks = [lists:sublist(Toks, 1 + I * 512, 512) || I <- lists:seq(0, 7)],
+        Scores = [
+            begin
+                {_, ok} = op(G, {drop, 0}),
+                {_, {ok, _}} = op(G, {decode, 0, lists:sublist(C, 256), false}),
+                {_, {ok, Nll, N, Hits}} = op(G, {nll, 0, lists:nthtail(256, C)}),
+                {Nll, N, Hits}
+            end
+         || C <- Chunks
+        ],
+        {_, ok} = op(G, {drop, 0}),
+        Nll = lists:sum([X || {X, _, _} <- Scores]),
+        N = lists:sum([X || {_, X, _} <- Scores]),
+        Hits = lists:sum([X || {_, _, X} <- Scores]),
+        ct:pal(
+            "~s: held-out mean NLL ~.4f nats over ~b tokens (perplexity ~.3f), argmax is the next token ~.2f%; per chunk ~p",
+            [
+                ?config(model, Config),
+                Nll / N,
+                N,
+                math:exp(Nll / N),
+                100 * Hits / N,
+                [round(X / Y * 10000) / 10000 || {X, Y, _} <- Scores]
+            ]
+        )
+    end).
+
 %% The prefix on sequence 1, and the shapes to decode after it.
 kp_shapes(#{peer0 := P0, path := Path} = G) ->
     Text = iolist_to_binary(lists:duplicate(10, hd(dec_prompts()))),
@@ -492,7 +537,20 @@ kp_route(#{ranks := Ranks} = G, Toks, All) ->
      || {P, R} <- Ranks
     ],
     {_, ok} = op(G, {drop, 0}),
-    Distinct = [D || {_, _, _, D} <- hd(Per)],
+    %% Each rank reads its own copy of the router's selection: the same
+    %% experts for every layer and token, or the layers that differ.
+    [R0 | Rest] = Per,
+    Differ = lists:usort([
+        L
+     || Rk <- Rest, {{L, _, _, _, A}, {L, _, _, _, B}} <- lists:zip(R0, Rk), A =/= B
+    ]),
+    ct:pal(
+        "routing, ~b tokens: rank 0 layer ~b selects ~p; layers whose selections differ between ranks: ~p",
+        [
+            length(Toks), element(1, hd(R0)), element(5, hd(R0)), Differ
+        ]
+    ),
+    Distinct = [D || {_, _, _, D, _} <- R0],
     Stats =
         case Distinct of
             [] -> none;

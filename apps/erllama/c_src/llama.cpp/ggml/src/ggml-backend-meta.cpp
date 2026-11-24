@@ -489,6 +489,19 @@ static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct 
     return it->second[index];
 }
 
+bool ggml_backend_meta_tensor_get_slot(const struct ggml_tensor * tensor, size_t slot, void * data, size_t offset, size_t size) {
+    if (tensor->buffer == nullptr || !ggml_backend_buffer_is_meta(tensor->buffer) ||
+            slot >= ggml_backend_meta_buffer_n_bufs(tensor->buffer)) {
+        return false;
+    }
+    const ggml_tensor * simple = ggml_backend_meta_buffer_simple_tensor(tensor, slot);
+    if (simple == nullptr) {
+        return false;
+    }
+    ggml_backend_tensor_get(simple, data, offset, size);
+    return true;
+}
+
 // bytes spanned by all dims except skip_dim
 static size_t ggml_backend_meta_inner_extent(const struct ggml_tensor * tensor, int skip_dim) {
     size_t extent = 0;

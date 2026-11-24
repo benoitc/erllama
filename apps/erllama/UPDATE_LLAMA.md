@@ -41,6 +41,12 @@ order, to the extracted tarball before copying it:
   lets the split backend (`ggml-backend-meta.cpp`) split a view that
   walks the split axis one window at a time, which GLM's recurrent-state
   snapshots take; without it a split GLM with snapshots aborts.
+- [meta-tensor-get-slot.patch](scripts/patches/meta-tensor-get-slot.patch)
+  adds `ggml_backend_meta_tensor_get_slot`, which reads one device's
+  copy of a split-backend tensor. The split backend reads a mirrored
+  tensor from device 0, which on every rank but the first is a
+  placeholder of zeros; the diagnostics (`ctx_diag` `moe_rd`) read the
+  rank's own copy instead.
 
 When updating the pin, check whether upstream has fixed each one; once
 it has, remove that patch. A patch failure leaves the current vendored
