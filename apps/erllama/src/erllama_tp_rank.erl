@@ -95,7 +95,7 @@ decode(Pid, Tokens) -> gen_server:call(Pid, {decode, Tokens}, infinity).
 %% group), `{cp, Src, Dst}', `{drop, Seq}', `{trim, Seq, Keep}' (keep
 %% the first Keep positions), `{pos_max, Seq}', `{diag, arm | read |
 %% perf | nextn1 | nextn0}' (erllama_nif:ctx_diag/2), `{nll, Seq,
-%% Tokens}' (erllama_nif:tp_nll/3), `{profile, Bool}'
+%% Tokens, Targets}' (erllama_nif:tp_nll/4), `{profile, Bool}'
 %% (erllama_nif:tp_profile/2; stats/1 reports the sums). Returns `{Ms,
 %% Result}'.
 -spec seq_op(pid(), tuple()) -> {number(), term()}.
@@ -370,7 +370,7 @@ follow_kv(Cmd, #state{ctx = C, rank = R} = S) ->
 
 seq_op_ctx(_C, H, {profile, On}) -> erllama_nif:tp_profile(H, On);
 seq_op_ctx(C, _H, {decode, Seq, Tokens, All}) -> erllama_nif:tp_decode_seq(C, Seq, Tokens, All);
-seq_op_ctx(C, _H, {nll, Seq, Tokens}) -> erllama_nif:tp_nll(C, Seq, Tokens);
+seq_op_ctx(C, _H, {nll, Seq, Tokens, Targets}) -> erllama_nif:tp_nll(C, Seq, Tokens, Targets);
 seq_op_ctx(C, _H, {cp, Src, Dst}) -> erllama_nif:kv_seq_cp(C, Src, Dst);
 seq_op_ctx(C, _H, {drop, Seq}) -> erllama_nif:kv_seq_rm(C, Seq, 0, -1);
 seq_op_ctx(C, _H, {trim, Seq, Keep}) -> erllama_nif:kv_seq_rm(C, Seq, Keep, -1);

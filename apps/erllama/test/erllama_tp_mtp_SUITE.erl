@@ -22,7 +22,7 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
--export([kernel_profile/1, quality_nll/1]).
+-export([kernel_profile/1, quality_nll/1, quality_set/1, mtp_guesses/1]).
 
 -define(NO_CACHE, #{
     min_tokens => infinity, cold_min_tokens => infinity, continued_interval => infinity
@@ -377,12 +377,20 @@ kernel_profile(Config) ->
     Wall = with_group(Config, ?COPTS, fun(G) ->
         [{Name, kp_wall(G, Toks, All)} || {Name, Toks, All} <- kp_shapes(G)]
     end),
-    os:putenv("ERLLAMA_TP_NSYS", "1"),
+    %% ERLLAMA_TP_KP_TRACES=0: wall time and routing only.
     {Traces, Gguf} =
-        try
-            with_group(Config, ?COPTS, fun(G) -> kp_traces(G, Py, ?config(model, Config)) end)
-        after
-            os:unsetenv("ERLLAMA_TP_NSYS")
+        case os:getenv("ERLLAMA_TP_KP_TRACES", "1") of
+            "0" ->
+                {[{N, [none, none]} || {N, _} <- Wall], none};
+            _ ->
+                os:putenv("ERLLAMA_TP_NSYS", "1"),
+                try
+                    with_group(Config, ?COPTS, fun(G) ->
+                        kp_traces(G, Py, ?config(model, Config))
+                    end)
+                after
+                    os:unsetenv("ERLLAMA_TP_NSYS")
+                end
         end,
     Routes = with_group(Config, maps:put(diag_inputs, true, ?COPTS), fun(G) ->
         [{Name, kp_route(G, Toks, All)} || {Name, Toks, All} <- kp_shapes(G)]
@@ -421,7 +429,8 @@ quality_nll(Config) ->
             begin
                 {_, ok} = op(G, {drop, 0}),
                 {_, {ok, _}} = op(G, {decode, 0, lists:sublist(C, 256), false}),
-                {ok, Nll, N, Hits} = nll(G, lists:nthtail(256, C)),
+                Scored = lists:nthtail(256, C),
+                {Nll, N, Hits} = nll(G, Scored, tl(Scored) ++ [-1]),
                 {Nll, N, Hits}
             end
          || C <- Chunks
@@ -443,15 +452,152 @@ quality_nll(Config) ->
         )
     end).
 
-%% tp_nll on every rank (op/2 would take its answer for a decode's):
-%% every rank must answer the same.
-nll(#{ranks := Ranks}, Toks) ->
+%% tp_nll on every rank (op/2 would take its answer for a decode's),
+%% every rank answering the same: the summed NLL of the scored rows, how
+%% many, and how many were the argmax.
+nll(#{ranks := Ranks}, Toks, Targets) ->
     [First | Rest] = erllama_tp_hosts:parallel([
-        fun() -> element(2, peer:call(P, erllama_tp_rank, seq_op, [R, {nll, 0, Toks}], 600000)) end
+        fun() ->
+            element(2, peer:call(P, erllama_tp_rank, seq_op, [R, {nll, 0, Toks, Targets}], 600000))
+        end
      || {P, R} <- Ranks
     ]),
     [?assertEqual(First, X) || X <- Rest],
-    First.
+    {ok, NllBin, HitBin} = First,
+    Rows = [
+        {V, H}
+     || {<<V:64/float-native>>, H} <- lists:zip(
+            [<<X:64/float-native>> || <<X:64/float-native>> <= NllBin], binary_to_list(HitBin)
+        ),
+        H =/= 255
+    ],
+    {lists:sum([V || {V, _} <- Rows]), length(Rows), length([1 || {_, 1} <- Rows])}.
+
+%% The frozen held-out set (quality_set.json, see
+%% scripts/glm_quality/build_set.py): chat, code, multilingual and long
+%% documents, tokenized by erllama_tp_quality with the model's
+%% vocabulary, scored on the split model (long ones in a context of
+%% 16,640 tokens). Per document: the token hash, the summed NLL, the
+%% scored tokens and the argmax hits, written as JSON to
+%% ERLLAMA_TP_QUALITY_OUT (default: the run's private directory). The
+%% comparison between GGUFs is made from two such files.
+quality_set(Config) ->
+    {ok, Json} = file:read_file(filename:join(?config(data_dir, Config), "quality_set.json")),
+    Score = fun(Docs) ->
+        fun(#{peer0 := P0, path := Path} = G) ->
+            ok = erllama_tp_hosts:load_module(P0, erllama_tp_quality),
+            All = peer:call(P0, erllama_tp_quality, docs, [Path, Json], 600000),
+            [score_doc(G, D) || #{workload := W} = D <- All, Docs(W)]
+        end
+    end,
+    Short = with_group(Config, ?COPTS, Score(fun(W) -> W =/= <<"long">> end)),
+    Long = with_group(
+        Config, maps:put(n_ctx, 16640, ?COPTS), Score(fun(W) -> W =:= <<"long">> end)
+    ),
+    Results = Short ++ Long,
+    Out = filename:join(
+        os:getenv("ERLLAMA_TP_QUALITY_OUT", ?config(priv_dir, Config)),
+        filename:basename(?config(model, Config), ".gguf") ++ ".quality.json"
+    ),
+    ok = file:write_file(
+        Out, json:encode(#{model => list_to_binary(?config(model, Config)), docs => Results})
+    ),
+    [
+        ct:pal("~s: ~b documents, ~b scored tokens, mean NLL ~.4f", [
+            W,
+            length(Rs),
+            lists:sum([maps:get(n, R) || R <- Rs]),
+            lists:sum([maps:get(nll, R) || R <- Rs]) /
+                max(1, lists:sum([maps:get(n, R) || R <- Rs]))
+        ])
+     || W <- [<<"chat">>, <<"code">>, <<"multilingual">>, <<"long">>],
+        Rs <- [[R || #{workload := W1} = R <- Results, W1 =:= W]]
+    ],
+    ct:pal("results: ~s", [Out]).
+
+%% One document from a fresh sequence: unscored stretches decoded 1,024
+%% tokens at a time without logits, scored ones 512 at a time.
+score_doc(G, #{id := Id, workload := W, sha := Sha, tokens := Toks, targets := Targets}) ->
+    {_, ok} = op(G, {drop, 0}),
+    {Nll, N, Hits} = score_pieces(G, Toks, Targets, {0.0, 0, 0}),
+    {_, ok} = op(G, {drop, 0}),
+    #{id => Id, workload => W, sha => Sha, nll => Nll, n => N, hits => Hits}.
+
+score_pieces(_G, [], [], Acc) ->
+    Acc;
+score_pieces(G, Toks, Targets, {S, N, H}) ->
+    Free = length(lists:takewhile(fun(X) -> X < 0 end, lists:sublist(Targets, 1024))),
+    case Free of
+        F when F >= 1 ->
+            {T1, T2} = lists:split(F, Toks),
+            {_, {ok, _}} = op(G, {decode, 0, T1, false}),
+            score_pieces(G, T2, lists:nthtail(F, Targets), {S, N, H});
+        0 ->
+            K = min(512, length(Toks)),
+            {T1, T2} = lists:split(K, Toks),
+            {X1, X2} = lists:split(K, Targets),
+            {S1, N1, H1} = nll(G, T1, X1),
+            score_pieces(G, T2, X2, {S + S1, N + N1, H + H1})
+    end.
+
+%% Ordinary decoding, one guess and two guesses a round, on TensorFold's
+%% four prompts (250 greedy tokens, one stream), in the same context:
+%% tokens/s after the first token, tokens committed a round, verify time
+%% and acceptance (rank 0's drafter counters).
+mtp_guesses(Config) ->
+    serve(Config, fun(S, G, R0) ->
+        Prompts = [chat(S, G, T) || T <- dec_prompts()],
+        Cfg = fun(N) -> #{speculative => #{type => mtp, n_max => N}} end,
+        _ = run(S, G, hd(Prompts), 16, #{}),
+        Rows = [
+            begin
+                A = run(S, G, P, ?TOKENS, #{}),
+                [
+                    {N, guess_run(S, G, R0, P, Cfg(N))}
+                 || N <- [1, 2]
+                ] ++ [{0, #{rate => rate(A), ttft => maps:get(ttft_ms, A)}}]
+            end
+         || P <- Prompts
+        ],
+        [
+            ct:pal("prompt ~b: ordinary ~.1f tokens/s; ~s", [
+                I,
+                maps:get(rate, proplists:get_value(0, R)),
+                lists:join("; ", [
+                    io_lib:format(
+                        "~b guess(es): ~.1f tokens/s, ~.2f tokens a round, accepted ~.3f a draft, verify ~.2f ms, draft ~.2f ms a round",
+                        [
+                            N,
+                            maps:get(rate, M),
+                            maps:get(per_round, M),
+                            maps:get(accept, M),
+                            maps:get(verify, M),
+                            maps:get(draft, M)
+                        ]
+                    )
+                 || {N, M} <- R, N > 0
+                ])
+            ])
+         || {I, R} <- lists:enumerate(Rows)
+        ],
+        Mean = fun(N) -> mean([maps:get(rate, proplists:get_value(N, R)) || R <- Rows]) end,
+        ct:pal("over the four prompts: ordinary ~.1f, one guess ~.1f, two guesses ~.1f tokens/s", [
+            Mean(0), Mean(1), Mean(2)
+        ])
+    end).
+
+guess_run(S, G, R0, P, Opts) ->
+    _ = run(S, G, P, 16, Opts),
+    K0 = mtp_stats(S, R0),
+    B = run(S, G, P, ?TOKENS, Opts),
+    #{rounds := Rounds, drafted := Dr, accepted := Acc} = K = diff(mtp_stats(S, R0), K0),
+    #{
+        rate => rate(B),
+        per_round => (Rounds + Acc) / max(1, Rounds),
+        accept => Acc / max(1, Dr),
+        verify => maps:get(verify_us, K) / max(1, Rounds) / 1000,
+        draft => maps:get(draft_us, K) / max(1, Rounds) / 1000
+    }.
 
 %% The prefix on sequence 1, and the shapes to decode after it.
 kp_shapes(#{peer0 := P0, path := Path} = G) ->
@@ -466,7 +612,12 @@ kp_shapes(#{peer0 := P0, path := Path} = G) ->
     {_, {ok, L2}} = op(G, {decode, 0, [T2], false}),
     T3 = argmax(L2),
     {_, ok} = op(G, {drop, 0}),
-    [{one, [T1], false}, {same, [T1, T1, T1], true}, {distinct, [T1, T2, T3], true}].
+    [
+        {one, [T1], false},
+        {distinct2, [T1, T2], true},
+        {same, [T1, T1, T1], true},
+        {distinct, [T1, T2, T3], true}
+    ].
 
 %% One decode of `Toks' from the prefix: copy it to sequence 0, decode,
 %% drop sequence 0.

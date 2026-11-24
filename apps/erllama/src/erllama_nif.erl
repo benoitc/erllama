@@ -94,7 +94,7 @@
     tp_profile/2,
     tp_decode/2,
     tp_decode_seq/4,
-    tp_nll/3,
+    tp_nll/4,
     kv_seq_pos_max/2,
     ctx_diag/2,
     tp_follow/2,
@@ -860,14 +860,16 @@ tp_decode_seq(Ctx, Seq, Tokens, All) -> nif_tp_decode_seq(Ctx, Seq, Tokens, All)
 nif_tp_decode_seq(_Ctx, _Seq, _Tokens, _All) -> erlang:nif_error(nif_not_loaded).
 
 %% Quality measurement: decode `Tokens' after what `Seq' holds and score
-%% each row's prediction of the next one: the summed negative
-%% log-likelihood, how many were scored and how many were the argmax
-%% (every rank of a split model makes the same call).
--spec tp_nll(context_ref(), non_neg_integer(), [token_id()]) ->
-    {ok, float(), non_neg_integer(), non_neg_integer()} | {error, atom()}.
-tp_nll(Ctx, Seq, Tokens) -> nif_tp_nll(Ctx, Seq, Tokens).
+%% row i against `Targets'[i] (the token that follows it; -1 skips it):
+%% each row's negative log-likelihood (native doubles, 0.0 when skipped)
+%% and whether the target was the argmax (one byte a row: 1, 0, or 255
+%% when skipped). Every rank of a split model makes the same call.
+-spec tp_nll(context_ref(), non_neg_integer(), [token_id()], [integer()]) ->
+    {ok, binary(), binary()} | {error, atom()}.
+tp_nll(Ctx, Seq, Tokens, Targets) when length(Tokens) =:= length(Targets) ->
+    nif_tp_nll(Ctx, Seq, Tokens, Targets).
 
-nif_tp_nll(_Ctx, _Seq, _Tokens) -> erlang:nif_error(nif_not_loaded).
+nif_tp_nll(_Ctx, _Seq, _Tokens, _Targets) -> erlang:nif_error(nif_not_loaded).
 
 %% The highest position sequence `Seq' holds, -1 when empty.
 -spec kv_seq_pos_max(context_ref(), non_neg_integer()) -> integer() | {error, atom()}.
