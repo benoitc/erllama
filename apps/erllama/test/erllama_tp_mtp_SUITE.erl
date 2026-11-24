@@ -421,7 +421,7 @@ quality_nll(Config) ->
             begin
                 {_, ok} = op(G, {drop, 0}),
                 {_, {ok, _}} = op(G, {decode, 0, lists:sublist(C, 256), false}),
-                {_, {ok, Nll, N, Hits}} = op(G, {nll, 0, lists:nthtail(256, C)}),
+                {ok, Nll, N, Hits} = nll(G, lists:nthtail(256, C)),
                 {Nll, N, Hits}
             end
          || C <- Chunks
@@ -442,6 +442,16 @@ quality_nll(Config) ->
             ]
         )
     end).
+
+%% tp_nll on every rank (op/2 would take its answer for a decode's):
+%% every rank must answer the same.
+nll(#{ranks := Ranks}, Toks) ->
+    [First | Rest] = erllama_tp_hosts:parallel([
+        fun() -> element(2, peer:call(P, erllama_tp_rank, seq_op, [R, {nll, 0, Toks}], 600000)) end
+     || {P, R} <- Ranks
+    ]),
+    [?assertEqual(First, X) || X <- Rest],
+    First.
 
 %% The prefix on sequence 1, and the shapes to decode after it.
 kp_shapes(#{peer0 := P0, path := Path} = G) ->
