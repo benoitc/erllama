@@ -601,6 +601,20 @@ server_bench(Config) ->
     serve(Config, maps:put(n_seq_max, 4, ?COPTS), fun(S, #{id := Id}, R0) ->
         Url = start_server(S, 8090),
         ok = peer:call(S, file, write_file, ["/tmp/erllama_bench_client.py", Client]),
+        %% The benchmark's own thinking-off payload, once: the reply must
+        %% arrive as content, with no reasoning, or nothing is measured.
+        ProbeCmd = lists:flatten(
+            io_lib:format(
+                "python3 -I /tmp/erllama_bench_client.py ~s ~s probe reasoning_effort '{}'", [
+                    Url, Id
+                ]
+            )
+        ),
+        ProbeOut = peer:call(S, os, cmd, [ProbeCmd], 600000),
+        Probe = json:decode(list_to_binary(lists:last(string:lexemes(ProbeOut, "\n")))),
+        ct:pal("probe: ~p", [Probe]),
+        ?assertMatch(#{<<"status">> := 200, <<"reasoning_bytes">> := 0}, Probe),
+        ?assert(maps:get(<<"text_bytes">>, Probe) > 0),
         Cfgs = [
             {ordinary, #{}},
             {mtp1, #{speculative => #{type => mtp, n_max => 1}}},
@@ -663,7 +677,7 @@ server_bench(Config) ->
                     maps:get(repeat, L),
                     maps:get(<<"aggregate_tps">>, maps:get(leg, L)),
                     [
-                        round1(maps:get(<<"ttft">>, Rq) * 1000)
+                        ttft_ms(Rq)
                      || Rq <- maps:get(<<"requests">>, maps:get(leg, L))
                     ],
                     [
@@ -677,6 +691,9 @@ server_bench(Config) ->
         ],
         ct:pal("results: ~s", [OutFile])
     end).
+
+ttft_ms(#{<<"ttft">> := null}) -> none;
+ttft_ms(#{<<"ttft">> := T}) -> round1(T * 1000).
 
 %% erllama_server on the serving node, its OpenAI endpoint on
 %% 127.0.0.1:`Port' of the first host, its data in /tmp (never the
