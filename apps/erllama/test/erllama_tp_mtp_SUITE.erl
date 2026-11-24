@@ -473,8 +473,13 @@ summary(P, Args) ->
         ],
         600000
     ),
-    Last = lists:last([L || L <- string:lexemes(Out, "\n"), L =/= []]),
-    json:decode(list_to_binary(Last)).
+    %% A summary that does not parse is reported as is; the reports stay
+    %% in /tmp on the hosts.
+    try
+        json:decode(list_to_binary(lists:last([L || L <- string:lexemes(Out, "\n"), L =/= []])))
+    catch
+        _:_ -> {unparsed, Out}
+    end.
 
 %% The experts each MoE layer's rows select in one decode from the
 %% prefix, on each rank.

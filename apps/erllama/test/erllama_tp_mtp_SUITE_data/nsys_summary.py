@@ -6,8 +6,9 @@
   nsys_summary.py gguf FILE...            expert and other weight bytes
 
 A decode is a stretch of GPU work with no gap over 2 ms that holds the
-model's reductions (NCCL kernels); the copies and removals of the KV
-between decodes hold none and are left out.
+model's reductions (NCCL kernels, at least 80% of the most any stretch
+holds); the copies and removals of the KV between decodes hold none and
+are left out.
 """
 import csv
 import io
@@ -48,6 +49,10 @@ def trace(rep):
     out = subprocess.run(
         ["nsys", "stats", "--report", "cuda_gpu_trace", "--format", "csv", "--output", "-", "--force-export=true", rep],
         capture_output=True, text=True, check=True).stdout
+    return summarise(out)
+
+
+def summarise(out):
     lines = out.splitlines()
     start = next(i for i, l in enumerate(lines) if l.startswith('"Start') or l.startswith("Start"))
     rows = list(csv.DictReader(io.StringIO("\n".join(lines[start:]))))
@@ -61,7 +66,9 @@ def trace(rep):
         end = max(end or 0, s + d) if cur[:-1] else s + d
     if cur:
         segs.append(cur)
-    decodes = [g for g in segs if sum(1 for _, _, n in g if "nccl" in n.lower()) >= 50]
+    nccl = [sum(1 for _, _, n in g if "nccl" in n.lower()) for g in segs]
+    top = max(nccl, default=0)
+    decodes = [g for g, c in zip(segs, nccl) if top > 0 and c >= 0.8 * top]
     k = len(decodes)
     fams, counts, names, spans, busys = {}, {}, {}, [], []
     for g in decodes:
