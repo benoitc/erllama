@@ -25,3 +25,17 @@ evidence was insufficient to qualify the candidate; the original GGUF
 then stays the serving default.
 
 Computed by `scripts/glm_quality/compare.py BASE CAND 0.02 0.01`.
+
+## Result (2026-11-24, scored after the rule was committed)
+
+```
+workload       docs   tokens   base NLL   cand NLL  mean diff               95% CI
+chat             16     8380     2.4524     2.5043    +0.0402  [ -0.0097,  +0.0901]
+code             16    20480     0.8272     0.8333    +0.0061  [ +0.0003,  +0.0119]
+long              8    16384     1.8321     1.8396    +0.0075  [ +0.0004,  +0.0145]
+multilingual     16    11963     1.9325     1.9404    +0.0086  [ +0.0023,  +0.0148]
+overall (workloads weighted equally): mean diff +0.0156 nats
+```
+
+FAIL: chat's upper bound (+0.0901) exceeds +0.02 and the overall
+estimate (+0.0156) exceeds +0.01. The original GGUF stays the default.
