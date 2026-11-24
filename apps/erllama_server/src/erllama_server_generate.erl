@@ -35,7 +35,8 @@
     presence_penalty,
     penalty_last_n,
     grammar,
-    logprobs
+    logprobs,
+    speculative
 ]).
 
 -type input() :: {messages, [map()]} | {prompt, binary()}.

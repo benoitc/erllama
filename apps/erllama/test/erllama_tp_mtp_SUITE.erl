@@ -22,7 +22,7 @@
 
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
--export([kernel_profile/1, quality_nll/1, quality_set/1, mtp_guesses/1]).
+-export([kernel_profile/1, quality_nll/1, quality_set/1, mtp_guesses/1, server_bench/1]).
 
 -define(NO_CACHE, #{
     min_tokens => infinity, cold_min_tokens => infinity, continued_interval => infinity
@@ -586,6 +586,114 @@ mtp_guesses(Config) ->
         ])
     end).
 
+%% Through erllama's normal HTTP server (erllama_server, started on the
+%% serving node against the split model already loaded there, data in
+%% /tmp): ordinary decoding, one MTP guess and two, at one stream (the
+%% four prompts one after another) and four (all at once), greedy, 250
+%% tokens, by scripts/glm_serving/bench_client.py (ERLLAMA_TP_BENCH_CLIENT)
+%% run on the first host. One warm-up leg per configuration, then three
+%% repeats with the configuration order rotated and the stream counts
+%% alternated. Rank 0's drafter counters around each leg show whether
+%% MTP drafted (it drafts only while one request is active). Legs are
+%% written as JSON to ERLLAMA_TP_BENCH_OUT (default: the private dir).
+server_bench(Config) ->
+    {ok, Client} = file:read_file(os:getenv("ERLLAMA_TP_BENCH_CLIENT")),
+    serve(Config, maps:put(n_seq_max, 4, ?COPTS), fun(S, #{id := Id}, R0) ->
+        Url = start_server(S, 8090),
+        ok = peer:call(S, file, write_file, ["/tmp/erllama_bench_client.py", Client]),
+        Cfgs = [
+            {ordinary, #{}},
+            {mtp1, #{speculative => #{type => mtp, n_max => 1}}},
+            {mtp2, #{speculative => #{type => mtp, n_max => 2}}}
+        ],
+        Leg = fun(Name, Extra, Streams, Rep) ->
+            K0 = mtp_stats(S, R0),
+            Cmd = lists:flatten(
+                io_lib:format(
+                    "python3 -I /tmp/erllama_bench_client.py ~s ~s ~b reasoning_effort '~s'",
+                    [Url, Id, Streams, json:encode(Extra)]
+                )
+            ),
+            Out = peer:call(S, os, cmd, [Cmd], 1800000),
+            K1 = mtp_stats(S, R0),
+            Drafter =
+                case {K0, K1} of
+                    {_, #{}} when map_size(K1) =:= 0 -> #{};
+                    {#{rounds := A}, #{rounds := B}} when B >= A -> diff(K1, K0);
+                    _ -> K1
+                end,
+            #{
+                system => erllama,
+                config => Name,
+                streams => Streams,
+                repeat => Rep,
+                leg => json:decode(list_to_binary(lists:last(string:lexemes(Out, "\n")))),
+                drafter => maps:with([rounds, drafted, accepted, verify_us, draft_us], Drafter)
+            }
+        end,
+        Warm = [Leg(N, E, 4, 0) || {N, E} <- Cfgs],
+        Orders = [[1, 2, 3], [2, 3, 1], [3, 1, 2]],
+        Legs = lists:append([
+            [
+                Leg(N, E, St, Rep)
+             || I <- Order,
+                {N, E} <- [lists:nth(I, Cfgs)],
+                St <-
+                    case Rep rem 2 of
+                        1 -> [1, 4];
+                        0 -> [4, 1]
+                    end
+            ]
+         || {Rep, Order} <- lists:enumerate(Orders)
+        ]),
+        OutFile = filename:join(
+            os:getenv("ERLLAMA_TP_BENCH_OUT", ?config(priv_dir, Config)), "erllama.bench.json"
+        ),
+        ok = file:write_file(
+            OutFile,
+            json:encode(#{
+                model => list_to_binary(?config(model, Config)), warm => Warm, legs => Legs
+            })
+        ),
+        [
+            ct:pal(
+                "~p ~b stream(s) rep ~b: ~.1f tokens/s aggregate, ttft ~p, tokens ~p, drafter ~p", [
+                    maps:get(config, L),
+                    maps:get(streams, L),
+                    maps:get(repeat, L),
+                    maps:get(<<"aggregate_tps">>, maps:get(leg, L)),
+                    [
+                        round1(maps:get(<<"ttft">>, Rq) * 1000)
+                     || Rq <- maps:get(<<"requests">>, maps:get(leg, L))
+                    ],
+                    [
+                        maps:get(<<"completion_tokens">>, Rq)
+                     || Rq <- maps:get(<<"requests">>, maps:get(leg, L))
+                    ],
+                    maps:get(drafter, L)
+                ]
+            )
+         || L <- Legs
+        ],
+        ct:pal("results: ~s", [OutFile])
+    end).
+
+%% erllama_server on the serving node, its OpenAI endpoint on
+%% 127.0.0.1:`Port' of the first host, its data in /tmp (never the
+%% user's data directory). It serves the models loaded on the node by
+%% their id.
+start_server(S, Port) ->
+    Home = peer:call(S, os, getenv, ["HOME"]),
+    Libs = peer:call(S, filelib, wildcard, [Home ++ "/erllama-tp/erllama/_build/test/lib/*/ebin"]),
+    ok = peer:call(S, code, add_pathsa, [Libs]),
+    Data = "/tmp/erllama_bench_data_" ++ integer_to_list(erlang:unique_integer([positive])),
+    [
+        ok = peer:call(S, application, set_env, [erllama_server, K, V])
+     || {K, V} <- [{http, #{port => Port, ip => {127, 0, 0, 1}}}, {data_dir, Data}]
+    ],
+    {ok, _} = peer:call(S, application, ensure_all_started, [erllama_server], 60000),
+    "http://127.0.0.1:" ++ integer_to_list(Port).
+
 guess_run(S, G, R0, P, Opts) ->
     _ = run(S, G, P, 16, Opts),
     K0 = mtp_stats(S, R0),
@@ -817,6 +925,9 @@ argmax(Bin) -> erllama_tp_glm_ref:argmax(Bin).
 %% -----------------------------------------------------------------------------
 
 serve(Config, Fun) ->
+    serve(Config, ?COPTS, Fun).
+
+serve(Config, COpts, Fun) ->
     Hosts = ?config(hosts, Config),
     os:putenv("ERLLAMA_TP_MODEL", ?config(model, Config)),
     erllama_tp_hosts:with_serving(Hosts, fun(S) ->
@@ -828,7 +939,7 @@ serve(Config, Fun) ->
             ?NO_CACHE,
             #{
                 model_opts => model_opts(),
-                context_opts => ?COPTS,
+                context_opts => COpts,
                 tp_call_timeout => 3600000,
                 draft_model => erllama_tp_hosts:home(P0, ?config(mtp, Config)),
                 draft_model_opts => #{load_mode => direct_io}
