@@ -55,6 +55,7 @@
 
 -export([mtp_batch/1, mtp_scheduler/1, server_bench/1, cache_multiturn/1]).
 -export([mtp_batch_repeated_sampler/1, mtp_batch_refusal_names_sequence/1]).
+-export([expert_dispatch/1, expert_dispatch_tokens/1, expert_dispatch_http/1]).
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
 -export([kernel_profile/1, quality_nll/1, quality_set/1, mtp_guesses/1, prefill_sweep/1]).
@@ -103,6 +104,9 @@ all() ->
         mtp_batch_refusal_names_sequence,
         verify_profile,
         kernel_profile,
+        expert_dispatch,
+        expert_dispatch_tokens,
+        expert_dispatch_http,
         prefill_sweep,
         quality_nll
     ].
@@ -500,6 +504,38 @@ kernel_profile(Config) ->
         ms_per_extra_row => B
     }).
 
+%% One catalog of nested inputs per build so the comparison can check
+%% the kernels saw the same tokens at every width.
+expert_dispatch(Config) ->
+    with_group(Config, ?COPTS, fun(G) ->
+        Rows = [
+            begin
+                {Wall, Ranks} = kp_wall(G, Toks, All),
+                #{rows => N, token_ids => Toks, wall_ms => Wall, rank_decode_ms => Ranks}
+            end
+         || {N, Toks, All} <- kp_shapes(G, lists:seq(1, 12))
+        ],
+        write_profile(Config, "expert_dispatch.json", Rows)
+    end).
+
+expert_dispatch_tokens(Config) ->
+    serve(Config, fun(S, G, R0) ->
+        ok = erllama_tp_hosts:load_module(S, erllama_tp_mtp_bench),
+        Ctx = peer:call(S, erllama_tp_mtp_bench, setup, [R0, [0]], 600000),
+        Replies = [
+            begin
+                Prompt = chat(S, G, Text),
+                #{tokens := #{0 := Ids}} = peer:call(
+                    S, erllama_tp_mtp_bench, ordinary, [R0, Ctx, [{0, Prompt}], ?TOKENS], 600000
+                ),
+                ?assertEqual(?TOKENS, length(Ids)),
+                #{prompt_ids => Prompt, generated_ids => Ids}
+            end
+         || Text <- dec_prompts()
+        ],
+        write_profile(Config, "expert_dispatch_tokens.json", Replies)
+    end).
+
 %% Compare the same 4096 prompt tokens with only the logical batch size changed.
 prefill_sweep(Config) ->
     Rows = [
@@ -712,15 +748,18 @@ guess_run(S, G, R0, P, Opts) ->
     }.
 
 %% The prefix on sequence 1, and the shapes to decode after it.
-kp_shapes(#{peer0 := P0, path := Path} = G) ->
+kp_shapes(G) ->
+    kp_shapes(G, [1, 2, 3, 4, 8, 11]).
+
+kp_shapes(#{peer0 := P0, path := Path} = G, Widths) ->
     Text = iolist_to_binary(lists:duplicate(10, hd(dec_prompts()))),
     Prompt = lists:sublist(peer:call(P0, erllama_tp_glm_ref, tokenize, [Path, Text]), 100),
     {_, ok} = op(G, {drop, 1}),
     {_, {ok, L0}} = op(G, {decode, 1, Prompt, false}),
     {_, ok} = op(G, {cp, 1, 0}),
-    Tokens = kp_continuation(G, argmax(L0), 11),
+    Tokens = kp_continuation(G, argmax(L0), lists:max(Widths)),
     {_, ok} = op(G, {drop, 0}),
-    [{N, lists:sublist(Tokens, N), true} || N <- [1, 2, 3, 4, 8, 11]].
+    [{N, lists:sublist(Tokens, N), true} || N <- Widths].
 
 kp_continuation(_G, Token, 1) ->
     [Token];
@@ -1195,19 +1234,27 @@ speculative(_) -> #{}.
 %% the aggregate tokens/s and each request's time to its first visible
 %% text. Written as JSON to ERLLAMA_TP_BENCH_OUT.
 server_bench(Config) ->
+    serving_bench(Config, baseline).
+
+expert_dispatch_http(Config) ->
+    serving_bench(Config, dispatch).
+
+serving_bench(Config, Mode) ->
+    Mtp = {mtp1, #{speculative => #{type => mtp, n_max => 1}}},
+    {Cfgs, StreamsToRun, TraceStreams, BenchFile, TraceFile} =
+        case Mode of
+            baseline ->
+                {[{ordinary, #{}}, Mtp], [1, 4], [1, 4], "erllama.bench.json", "first_text.json"};
+            dispatch ->
+                {[Mtp], [1, 3, 4], [3], "dispatch_http.json", "dispatch_widths.json"}
+        end,
     {ok, Client} = file:read_file(os:getenv("ERLLAMA_TP_BENCH_CLIENT")),
     serve(Config, maps:put(n_seq_max, 4, ?COPTS), fun(S, #{id := Id}, R0) ->
         Url = start_server(S, 8090),
         ok = peer:call(S, file, write_file, ["/tmp/erllama_bench_client.py", Client]),
-        Cfgs = [{ordinary, #{}}, {mtp1, #{speculative => #{type => mtp, n_max => 1}}}],
         Leg = fun(Name, Extra, Streams, Rep) ->
             K0 = mtp_stats(S, R0),
-            Cmd = lists:flatten(
-                io_lib:format(
-                    "python3 -I /tmp/erllama_bench_client.py ~s ~s ~b reasoning_effort '~s'",
-                    [Url, Id, Streams, json:encode(Extra)]
-                )
-            ),
+            Cmd = http_bench_cmd(Url, Id, Streams, Extra),
             Out = peer:call(S, os, cmd, [Cmd], 1800000),
             %% Rank 0's drafter over the leg: its rounds (one a tick
             %% that drafted, whatever the requests in it) and the time
@@ -1232,7 +1279,7 @@ server_bench(Config) ->
                 leg => L
             }
         end,
-        _ = [Leg(N, E, St, 0) || {N, E} <- Cfgs, St <- [1, 4]],
+        _ = [Leg(N, E, St, 0) || {N, E} <- Cfgs, St <- StreamsToRun],
         Legs = [
             Leg(N, E, St, Rep)
          || Rep <- [1, 2, 3],
@@ -1243,31 +1290,46 @@ server_bench(Config) ->
                 end,
             St <-
                 case Rep rem 2 of
-                    1 -> [1, 4];
-                    0 -> [4, 1]
+                    1 -> StreamsToRun;
+                    0 -> lists:reverse(StreamsToRun)
                 end
         ],
         ok = erllama_tp_hosts:load_module(S, erllama_tp_first_text),
         FirstText = [
             begin
-                Cmd = lists:flatten(
-                    io_lib:format(
-                        "python3 -I /tmp/erllama_bench_client.py ~s ~s ~b reasoning_effort '~s'",
-                        [Url, Id, St, json:encode(Extra)]
-                    )
-                ),
+                Cmd = http_bench_cmd(Url, Id, St, Extra),
                 Result = peer:call(S, erllama_tp_first_text, measure, [Cmd], 1800000),
                 Result#{config => Name, streams => St}
             end
-         || {Name, Extra} <- Cfgs, St <- [1, 4]
+         || {Name, Extra} <- Cfgs, St <- TraceStreams
         ],
-        ok = write_profile(Config, "first_text.json", FirstText),
+        ok = write_profile(Config, TraceFile, FirstText),
         [ct:pal("~p", [maps:remove(leg, L)]) || L <- Legs],
         OutFile = filename:join(
-            os:getenv("ERLLAMA_TP_BENCH_OUT", ?config(priv_dir, Config)), "erllama.bench.json"
+            os:getenv("ERLLAMA_TP_BENCH_OUT", ?config(priv_dir, Config)), BenchFile
         ),
         ok = file:write_file(OutFile, json:encode(#{legs => Legs})),
-        [?assertEqual(lists:duplicate(4, ?TOKENS), Ts) || #{tokens := Ts} <- Legs],
+        [
+            ?assertEqual(lists:duplicate(http_prompt_count(St), ?TOKENS), Ts)
+         || #{streams := St, tokens := Ts} <- Legs
+        ],
+        [
+            begin
+                Starts = [maps:get(<<"start">>, R) || R <- Rs],
+                Ends = [maps:get(<<"end">>, R) || R <- Rs],
+                ?assert(lists:max(Starts) < lists:min(Ends))
+            end
+         || #{streams := St, leg := #{<<"requests">> := Rs}} <- Legs, St > 1
+        ],
+        case Mode of
+            dispatch ->
+                [#{batch_widths := Widths}] = FirstText,
+                ?assert(
+                    lists:any(fun(#{rows := N, rounds := C}) -> N =:= 6 andalso C > 0 end, Widths)
+                );
+            baseline ->
+                ok
+        end,
         [?assertEqual([200], St) || #{statuses := St} <- Legs],
         [
             begin
@@ -1285,6 +1347,17 @@ server_bench(Config) ->
         ],
         ct:pal("results: ~s", [OutFile])
     end).
+
+http_bench_cmd(Url, Id, Streams, Extra) ->
+    lists:flatten(
+        io_lib:format(
+            "python3 -I /tmp/erllama_bench_client.py ~s ~s ~b reasoning_effort '~s' ~b",
+            [Url, Id, Streams, json:encode(Extra), http_prompt_count(Streams)]
+        )
+    ).
+
+http_prompt_count(3) -> 3;
+http_prompt_count(_) -> 4.
 
 rounds(#{<<"speculative">> := #{<<"rounds">> := N}}) -> N;
 rounds(_) -> 0.

@@ -6,6 +6,12 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Changed
+
+- Three concurrent GLM-5.3-Flash Q4_K requests with one MTP guess reached
+  41.15 tokens/s in total on two DGX Sparks, up from 39.07. The CUDA
+  backend now uses MMQ from five rows for routed Q4_K experts on GB10.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
