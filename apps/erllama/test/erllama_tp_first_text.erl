@@ -42,12 +42,20 @@ measure(Command) ->
             Requests
         ),
         Deadline = lists:max([maps:get(<<"start">>, R) + maps:get(<<"ttft">>, R) || R <- Requests]),
-        #{leg => Leg, spans => spans(Start, Deadline, #{}, [])}
+        {Spans, Widths} = spans(Start, Deadline, #{}, [], #{}),
+        #{
+            leg => Leg,
+            spans => Spans,
+            batch_widths => [
+                #{rows => N, rounds => C}
+             || {N, C} <- lists:sort(maps:to_list(Widths))
+            ]
+        }
     after
         trace:session_destroy(Session)
     end.
 
-spans(Start, Deadline, Pending, Acc) ->
+spans(Start, Deadline, Pending, Acc, Widths) ->
     receive
         {trace_ts, P, call, {M, F, Args}, Ts} ->
             Key = {P, M, F, length(Args)},
@@ -56,9 +64,10 @@ spans(Start, Deadline, Pending, Acc) ->
                 Start,
                 Deadline,
                 maps:update_with(Key, fun(L) -> [Entry | L] end, [Entry], Pending),
-                Acc
+                Acc,
+                Widths
             );
-        {trace_ts, P, return_from, {M, F, A}, _, Ts} ->
+        {trace_ts, P, return_from, {M, F, A}, Result, Ts} ->
             Key = {P, M, F, A},
             [{Begin, Phase} | Rest] = maps:get(Key, Pending),
             End = relative(Start, Ts),
@@ -69,10 +78,15 @@ spans(Start, Deadline, Pending, Acc) ->
                     false ->
                         Acc
                 end,
-            spans(Start, Deadline, Pending#{Key := Rest}, Rows)
+            spans(Start, Deadline, Pending#{Key := Rest}, Rows, record_width(F, Result, Widths))
     after 0 ->
-        lists:reverse(Acc)
+        {lists:reverse(Acc), Widths}
     end.
+
+record_width(mtp_step_batch, {ok, _, #{rows := N}}, Widths) ->
+    maps:update_with(N, fun(C) -> C + 1 end, 1, Widths);
+record_width(_, _, Widths) ->
+    Widths.
 
 relative(Start, {Mega, Sec, Micro}) -> Mega * 1000000 + Sec + Micro / 1000000 - Start.
 

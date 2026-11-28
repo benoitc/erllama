@@ -34,10 +34,10 @@ The vendor script applies every patch in `scripts/patches/`, in name
 order, to the extracted tarball before copying it:
 
 - [cuda-dgx-spark-q4k-moe-mmq.patch](scripts/patches/cuda-dgx-spark-q4k-moe-mmq.patch)
-  sends an eight-row Q4_K `MUL_MAT_ID` (a mixture-of-experts layer with
-  eight rows, as an MTP verify of four requests gives) through MMQ
-  instead of MMVQ on DGX Spark (GB10), where it is faster; other GPUs,
-  types and row counts are unchanged.
+  uses MMVQ through four rows for routed Q4_K experts (`MUL_MAT_ID`)
+  on DGX Spark (GB10), then MMQ from five rows. When updating llama.cpp,
+  check the six-row verify with three concurrent MTP requests and run
+  the one- and four-request controls. [Hardware procedure](../../internals/hardware-suites.md)
 - The [FP32 logits patch](scripts/patches/cuda-fp32-logits.patch) exposes
   an explicit FP32 NCCL sum for the final vocabulary scores. The graph's
   normal reduction still uses the upstream precision heuristic.

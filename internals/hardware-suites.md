@@ -114,3 +114,31 @@ build identifiers, NCCL transport lines and both ranks' Nsight reports
 together. For the row-cost fit use the uninstrumented six-point sweep.
 The first-text spans use the HTTP client's clock on the serving node
 and include overlapping operations when several requests share a step.
+
+For the GB10 routed-expert dispatch experiment, run the following cases once
+per build, setting `ERLLAMA_TP_CHECKOUT` and `ERLLAMA_TP_BENCH_OUT` to
+separate stock and candidate directories. Both hosts must use the same arm.
+
+```sh
+rebar3 ct --dir apps/erllama/test --suite erllama_tp_mtp_SUITE \
+  --case expert_dispatch,expert_dispatch_tokens
+python3 scripts/glm_serving/compare_dispatch.py STOCK_RESULTS CANDIDATE_RESULTS
+```
+
+The comparison checks all four 250-token greedy replies and the inputs to
+each verify before reporting wall time. In the initial screen the candidate
+switched at two rows. The serving trial keeps MMVQ through four rows and
+uses MMQ from five on GB10 routed Q4_K. Widths one through four and eight
+through twelve keep their stock dispatch.
+
+For the serving trial, set the client path as above and run
+`--case expert_dispatch_http,mtp_batch` for each build.
+`ERLLAMA_TP_BATCH_SPEED=0` skips the prototype speed sweep while retaining
+the accept, reject, cancel and checkpoint checks. The HTTP case runs one
+MTP guess per request. It sends the first three speed prompts together
+for the three-user measurement and all four standard prompts for the
+one- and four-user controls. Each configuration has a warm-up and three
+timed legs. A separate three-user trace records the actual row counts
+returned by batched MTP, including rounds as requests finish. Single-user
+speculative steps use another call and are excluded from the histogram.
+The outputs are `dispatch_http.json` and `dispatch_widths.json`.

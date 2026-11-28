@@ -2,11 +2,12 @@
 # See the LICENSE file at the project root.
 """One benchmark leg against an OpenAI-compatible chat endpoint.
 
-    bench_client.py URL MODEL STREAMS|probe THINKING_OFF [EXTRA_JSON]
+    bench_client.py URL MODEL STREAMS|probe THINKING_OFF [EXTRA_JSON] [PROMPT_COUNT]
 
 The four prompts of TensorFold's docs/dec.py, greedy, 250 tokens,
 streamed. STREAMS=1 sends them one after another; STREAMS=4 sends all
-four at once. THINKING_OFF is how the endpoint turns thinking off:
+four at once. PROMPT_COUNT selects the first 1–4 prompts (default 4).
+STREAMS caps simultaneous requests. THINKING_OFF is how the endpoint turns thinking off:
 `reasoning_effort' (erllama) or `chat_template_kwargs' (TensorFold).
 EXTRA_JSON is merged into each request body (e.g. erllama's
 `{"speculative": {"type": "mtp", "n_max": 1}}').
@@ -21,7 +22,7 @@ tokens over the leg's wall time).
 import hashlib
 import json
 import sys
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import urllib.parse
 import http.client
@@ -106,18 +107,21 @@ def main():
         print(json.dumps(out[0]))
         return
     streams = int(mode)
-    out = [None] * len(PROMPTS)
+    count = int(sys.argv[6]) if len(sys.argv) > 6 else len(PROMPTS)
+    if not 1 <= streams <= count <= len(PROMPTS):
+        sys.exit("expected 1 <= streams <= prompt count <= 4")
+    prompts = PROMPTS[:count]
+    out = [None] * count
     t0 = time.time()
     if streams == 1:
-        for i, p in enumerate(PROMPTS):
+        for i, p in enumerate(prompts):
             one(url, model, p, thinking_off, extra, out, i)
     else:
-        th = [threading.Thread(target=one, args=(url, model, p, thinking_off, extra, out, i))
-              for i, p in enumerate(PROMPTS)]
-        for x in th:
-            x.start()
-        for x in th:
-            x.join()
+        with ThreadPoolExecutor(max_workers=streams) as pool:
+            futures = [pool.submit(one, url, model, p, thinking_off, extra, out, i)
+                       for i, p in enumerate(prompts)]
+            for future in futures:
+                future.result()
     wall = time.time() - t0
     toks = sum(r["completion_tokens"] or 0 for r in out)
     for r in out:
