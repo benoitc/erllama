@@ -445,6 +445,9 @@ extern "C" {
     GGML_API ggml_backend_dev_t ggml_backend_meta_device(
         ggml_backend_dev_t * devs, size_t n_devs, ggml_backend_meta_get_split_state_t get_split_state, void * get_split_state_ud);
 
+    // read the copy of a meta tensor held by one of its simple devices (index `slot'); false when the tensor is not in a meta buffer
+    GGML_API bool ggml_backend_meta_tensor_get_slot(const struct ggml_tensor * tensor, size_t slot, void * data, size_t offset, size_t size);
+
     //
     // Utils
     //

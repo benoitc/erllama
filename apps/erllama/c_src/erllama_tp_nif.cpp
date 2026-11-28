@@ -42,6 +42,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 
@@ -331,6 +332,17 @@ struct tp_group {
     std::atomic<uint64_t> reductions{0};
     std::mutex log_mu;
     std::vector<int64_t> sizes;
+    /* nif_tp_profile: wait for the compute before each reduction and
+     * for the reduction itself, and add up both waits (microseconds).
+     * The waits serialise the GPU with the host, so the profiled step
+     * is slower than an unprofiled one. */
+    std::atomic<bool> profile{false};
+    /* Timing only: every rank skips the reductions, so the step is
+     * wrong but shows what it costs without them. */
+    std::atomic<bool> skip{false};
+    std::atomic<uint64_t> compute_us{0};
+    std::atomic<uint64_t> reduce_us{0};
+    std::atomic<uint64_t> profiled{0};
 };
 
 /* What the split backend's comm_init returns: the backend this rank
@@ -526,7 +538,20 @@ bool comm_allreduce(void *ctx, struct ggml_tensor **tensors) {
      * another process of this node (erllama_tp:reduce/2) waits. */
     pthread_mutex_lock(&r->mu);
     bool ok = false;
-    if (r->comm) {
+    if (r->comm && g->skip.load()) {
+        ok = true;
+    } else if (r->comm && g->profile.load()) {
+        const auto t0 = std::chrono::steady_clock::now();
+        ggml_backend_synchronize(c->compute);
+        const auto t1 = std::chrono::steady_clock::now();
+        ggml_tensor *mine[1] = {t};
+        ok = r->allreduce(r->comm, mine);
+        ggml_backend_synchronize(r->backend);
+        const auto t2 = std::chrono::steady_clock::now();
+        g->compute_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+        g->reduce_us += (uint64_t) std::chrono::duration_cast<std::chrono::microseconds>(t2 - t1).count();
+        g->profiled++;
+    } else if (r->comm) {
         ggml_backend_event_record(c->before, c->compute);
         ggml_backend_event_wait(r->backend, c->before);
         ggml_tensor *mine[1] = {t};
@@ -1012,6 +1037,10 @@ extern "C" int erllama_tp_model_devices(ErlNifEnv *env, ERL_NIF_TERM term, ggml_
     return r->world;
 }
 
+extern "C" int erllama_tp_slot(void *keep) {
+    return static_cast<tp_rank *>(keep)->rank;
+}
+
 extern "C" void erllama_tp_model_released(void *keep) {
     auto *r = static_cast<tp_rank *>(keep);
     r->models--;
@@ -1090,9 +1119,13 @@ extern "C" ERL_NIF_TERM nif_tp_stats(ErlNifEnv *env, int, const ERL_NIF_TERM arg
     ERL_NIF_TERM m = enif_make_new_map(env);
     uint64_t remote = 0, reductions = 0;
     std::vector<int64_t> sizes;
+    uint64_t compute_us = 0, reduce_us = 0, profiled = 0;
     if (r->group) {
         remote = r->group->remote_bytes;
         reductions = r->group->reductions;
+        compute_us = r->group->compute_us;
+        reduce_us = r->group->reduce_us;
+        profiled = r->group->profiled;
         std::lock_guard<std::mutex> l(r->group->log_mu);
         sizes = r->group->sizes;
     }
@@ -1104,5 +1137,29 @@ extern "C" ERL_NIF_TERM nif_tp_stats(ErlNifEnv *env, int, const ERL_NIF_TERM arg
     enif_make_map_put(env, m, mk_atom(env, "remote_bytes"), enif_make_uint64(env, remote), &m);
     enif_make_map_put(env, m, mk_atom(env, "reductions"), enif_make_uint64(env, reductions), &m);
     enif_make_map_put(env, m, mk_atom(env, "sizes"), list, &m);
+    enif_make_map_put(env, m, mk_atom(env, "compute_us"), enif_make_uint64(env, compute_us), &m);
+    enif_make_map_put(env, m, mk_atom(env, "reduce_us"), enif_make_uint64(env, reduce_us), &m);
+    enif_make_map_put(env, m, mk_atom(env, "profiled"), enif_make_uint64(env, profiled), &m);
     return mk_ok(env, m);
+}
+
+/* nif_tp_profile(Rank, true | false | skip) -> ok | {error,
+ * not_loaded}: time the model's in-graph reductions (see
+ * tp_group::profile; tp_stats/1 reports the sums), or skip them on
+ * every rank for timing (wrong results). */
+extern "C" ERL_NIF_TERM nif_tp_profile(ErlNifEnv *env, int, const ERL_NIF_TERM argv[]) {
+    tp_rank *r;
+    if (!get_rank(env, argv[0], &r)) {
+        return enif_make_badarg(env);
+    }
+    const bool on = enif_is_identical(argv[1], enif_make_atom(env, "true"));
+    const bool skip = enif_is_identical(argv[1], enif_make_atom(env, "skip"));
+    pthread_mutex_lock(&r->mu);
+    tp_group *g = r->group;
+    if (g) {
+        g->profile = on;
+        g->skip = skip;
+    }
+    pthread_mutex_unlock(&r->mu);
+    return g ? enif_make_atom(env, "ok") : enif_make_tuple2(env, enif_make_atom(env, "error"), mk_atom(env, "not_loaded"));
 }

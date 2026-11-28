@@ -11,6 +11,7 @@
 
 -export([
     hosts/0,
+    checkout/0,
     start_peer/3,
     start_peer/4,
     load_module/2,
@@ -40,9 +41,14 @@ hosts() ->
         Hosts -> string:lexemes(Hosts, ",")
     end.
 
+checkout() ->
+    os:getenv("ERLLAMA_TP_CHECKOUT", "erllama-tp/erllama").
+
 %% A node named `Name' on `Host', erllama started. ERLLAMA_TP_NCCL_ENV
 %% adds environment (space-separated K=V, e.g. "NCCL_NET=Socket"), and
-%% for rank `Rank' ERLLAMA_TP_NCCL_ENV_<Rank> too.
+%% for rank `Rank' ERLLAMA_TP_NCCL_ENV_<Rank> too. With ERLLAMA_TP_NSYS
+%% set, a rank's node runs under `nsys launch' in session
+%% `erllama_tp<Rank>' (CUDA traced from `nsys start' to `nsys stop').
 start_peer(Name, Host, Cookie) ->
     start_peer(Name, Host, Cookie, undefined).
 
@@ -69,15 +75,38 @@ start_peer(Name, Host, Cookie, Rank) ->
         host => Host,
         longnames => true,
         connection => standard_io,
-        exec => {os:find_executable("ssh"), [Host, "env" | Env] ++ [?T "/otp-28.3.1/bin/erl"]},
+        exec => {
+            os:find_executable("ssh"),
+            [Host, "env" | Env] ++ nsys(Rank) ++ [?T "/otp-28.3.1/bin/erl"]
+        },
         args => [
-            "-setcookie", Cookie, "-pa", ?T "/erllama/_build/test/lib/erllama/ebin", "-noshell"
+            "-setcookie",
+            Cookie,
+            "-pa",
+            filename:join(["$HOME", checkout(), "_build/test/lib/erllama/ebin"]),
+            "-noshell"
         ],
         wait_boot => 120000
     }),
     {ok, _} = peer:call(Peer, application, ensure_all_started, [erllama], 120000),
     ct:pal("~p on ~s", [Node, Host]),
     {Peer, Node}.
+
+nsys(undefined) ->
+    [];
+nsys(Rank) ->
+    case os:getenv("ERLLAMA_TP_NSYS") of
+        false ->
+            [];
+        _ ->
+            [
+                "nsys",
+                "launch",
+                "--session-new=erllama_tp" ++ integer_to_list(Rank),
+                "--trace=cuda",
+                "--cuda-graph-trace=node"
+            ]
+    end.
 
 %% Load a test module (not in the hosts' build) on a node.
 load_module(Peer, Mod) ->

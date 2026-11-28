@@ -1498,6 +1498,123 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
 }
 
 /* =========================================================================
+ * nif_tp_nll(Ctx, SeqId, Tokens, Targets) -> {ok, NllBin, HitBin} | {error, _}
+ *
+ * Quality measurement: decode `Tokens' after what `SeqId' holds with
+ * every row out (logits summed over a split model's group, every rank
+ * making the same call), and score row i against `Targets'[i] (the
+ * token that follows it; -1 skips the row). NllBin holds each row's
+ * negative log-likelihood (natural log, native doubles, 0.0 when
+ * skipped); HitBin one byte a row: 1 when the target is the row's
+ * argmax, 0 when not, 255 when skipped. The logits stay native.
+ * ========================================================================= */
+ERL_NIF_TERM nif_tp_nll(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
+    (void) argc;
+    erllama_context_t *c;
+    int seq;
+    if (!enif_get_resource(env, argv[0], CTX_RT, (void **) &c) || !enif_get_int(env, argv[1], &seq) ||
+        seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP) {
+        return enif_make_badarg(env);
+    }
+    llama_token *tokens = NULL;
+    int32_t n = 0;
+    int rc = read_token_list(env, argv[2], &tokens, &n);
+    if (rc != 1) return token_list_error(env, rc);
+    unsigned int nt = 0;
+    if (n < 1 || !enif_get_list_length(env, argv[3], &nt) || (int32_t) nt != n) {
+        if (tokens) enif_free(tokens);
+        return enif_make_badarg(env);
+    }
+    int32_t *targets = enif_alloc(sizeof(int32_t) * (size_t) n);
+    if (!targets) {
+        enif_free(tokens);
+        return erllama_error(env, atom_oom);
+    }
+    {
+        ERL_NIF_TERM head, tail = argv[3];
+        for (int32_t i = 0; enif_get_list_cell(env, tail, &head, &tail); i++) {
+            int v;
+            if (!enif_get_int(env, head, &v) || v < -1) {
+                enif_free(targets);
+                enif_free(tokens);
+                return enif_make_badarg(env);
+            }
+            targets[i] = v;
+        }
+    }
+    if (!erllama_lock_ctx(c)) {
+        enif_free(targets);
+        enif_free(tokens);
+        return erllama_error(env, atom_released);
+    }
+    int32_t n_vocab = 0;
+    (void) erllama_ctx_vocab(c, &n_vocab);
+    long pos_max = erllama_safe_memory_seq_pos_max(c->ctx, seq);
+    int bad_target = 0;
+    for (int32_t i = 0; i < n; i++) {
+        bad_target |= targets[i] >= n_vocab;
+    }
+    if (n_vocab <= 0 || pos_max == -2 || bad_target || erllama_first_oob_token(tokens, n, n_vocab) >= 0) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(targets);
+        enif_free(tokens);
+        return erllama_error(env, n_vocab <= 0 || pos_max == -2 ? atom_exception : atom_invalid_token);
+    }
+    float *out = enif_alloc(sizeof(float) * (size_t) n * (size_t) n_vocab);
+    if (!out) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(targets);
+        enif_free(tokens);
+        return erllama_error(env, atom_oom);
+    }
+    int frc = erllama_safe_forward_rows(c->ctx, seq, tokens, n, n_vocab, pos_max < 0 ? 0 : pos_max + 1, 1, out);
+    if (frc == 0) {
+        c->decode_ready = 1;
+        void *tp = c->model_res ? c->model_res->tp_rank : NULL;
+        if (tp && erllama_tp_reduce_host(tp, out, (size_t) n * (size_t) n_vocab) != 0) {
+            frc = -4;
+        }
+    }
+    pthread_mutex_unlock(&c->mu);
+    enif_free(tokens);
+    if (frc != 0) {
+        enif_free(out);
+        enif_free(targets);
+        ERL_NIF_TERM why = frc == -2   ? atom_oom
+                           : frc == -3 ? atom_exception
+                           : frc == -4 ? enif_make_atom(env, "reduce_failed")
+                                       : atom_decode_failed;
+        return erllama_error(env, why);
+    }
+    ERL_NIF_TERM nll_bin, hit_bin;
+    double *nll = (double *) enif_make_new_binary(env, sizeof(double) * (size_t) n, &nll_bin);
+    unsigned char *hit = enif_make_new_binary(env, (size_t) n, &hit_bin);
+    for (int32_t i = 0; i < n; i++) {
+        nll[i] = 0.0;
+        hit[i] = 255;
+        if (targets[i] < 0) {
+            continue;
+        }
+        const float *row = out + (size_t) i * (size_t) n_vocab;
+        int32_t best = 0;
+        for (int32_t v = 1; v < n_vocab; v++) {
+            if (row[v] > row[best]) {
+                best = v;
+            }
+        }
+        double sum = 0.0;
+        for (int32_t v = 0; v < n_vocab; v++) {
+            sum += exp((double) row[v] - (double) row[best]);
+        }
+        nll[i] = (double) row[best] + log(sum) - (double) row[targets[i]];
+        hit[i] = best == targets[i] ? 1 : 0;
+    }
+    enif_free(out);
+    enif_free(targets);
+    return enif_make_tuple3(env, atom_ok, nll_bin, hit_bin);
+}
+
+/* =========================================================================
  * nif_tp_decode_seq(Ctx, SeqId, Tokens, AllRows) ->
  *     {ok, LogitsF32Bin, DecodeUs, ReduceUs} | {error, Reason}
  *

@@ -123,7 +123,7 @@ def main():
     for r in out:
         r["start"] -= t0
         r["end"] -= t0
-    print(json.dumps({"streams": streams, "wall": wall, "tokens": toks, "aggregate_tps": toks / wall,
+    print(json.dumps({"streams": streams, "start_unix": t0, "wall": wall, "tokens": toks, "aggregate_tps": toks / wall,
                       "requests": out}))
 
 

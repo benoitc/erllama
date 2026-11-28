@@ -1,0 +1,36 @@
+diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
+--- a/ggml/include/ggml-backend.h
++++ b/ggml/include/ggml-backend.h
+@@ -445,6 +445,9 @@ extern "C" {
+     GGML_API ggml_backend_dev_t ggml_backend_meta_device(
+         ggml_backend_dev_t * devs, size_t n_devs, ggml_backend_meta_get_split_state_t get_split_state, void * get_split_state_ud);
+ 
++    // read the copy of a meta tensor held by one of its simple devices (index `slot'); false when the tensor is not in a meta buffer
++    GGML_API bool ggml_backend_meta_tensor_get_slot(const struct ggml_tensor * tensor, size_t slot, void * data, size_t offset, size_t size);
++
+     //
+     // Utils
+     //
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -489,6 +489,19 @@ static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct
+     return it->second[index];
+ }
+ 
++bool ggml_backend_meta_tensor_get_slot(const struct ggml_tensor * tensor, size_t slot, void * data, size_t offset, size_t size) {
++    if (tensor->buffer == nullptr || !ggml_backend_buffer_is_meta(tensor->buffer) ||
++            slot >= ggml_backend_meta_buffer_n_bufs(tensor->buffer)) {
++        return false;
++    }
++    const ggml_tensor * simple = ggml_backend_meta_buffer_simple_tensor(tensor, slot);
++    if (simple == nullptr) {
++        return false;
++    }
++    ggml_backend_tensor_get(simple, data, offset, size);
++    return true;
++}
++
+ // bytes spanned by all dims except skip_dim
+ static size_t ggml_backend_meta_inner_extent(const struct ggml_tensor * tensor, int skip_dim) {
+     size_t extent = 0;
