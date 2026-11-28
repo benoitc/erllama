@@ -1,0 +1,3411 @@
+# LoRA adapters
+
+Attaching low-rank adapters to a loaded model at runtime. You need
+this page when you serve one base model with per-tenant or per-task
+fine-tunes instead of shipping a merged GGUF per variant.
+
+## Attach
+
+```erlang
+{ok, M} = erllama:load_model(#{model_path => BasePath}),
+{ok, Adapter} = erllama:load_adapter(M, "/srv/adapters/support-tone.gguf"),
+{ok, R} = erllama:complete(M, Prompt, #{response_tokens => 64}).
+```
+
+`load_adapter/2` reads a LoRA GGUF, attaches it to the model, and
+applies it to every subsequent request. The handle is opaque; keep
+it to detach or rescale later. Attach several adapters and they
+compose.
+
+## Scale and detach
+
+```erlang
+ok = erllama:set_adapter_scale(M, Adapter, 0.5),
+Adapters = erllama:list_adapters(M),
+ok = erllama:unload_adapter(M, Adapter).
+```
+
+Scale multiplies the adapter's contribution (1.0 is the trained
+strength; 0.0 disables it without detaching). `unload_adapter/2` is
+idempotent.
+
+## Adapters and the cache
+
+The prefix cache is keyed on an effective fingerprint that covers
+the base model plus the attached adapter set and scales. That means:
+
+- Changing the adapter set or a scale moves you to a fresh cache
+  namespace: the next request prefixes cold, then warms as usual.
+- Switching back to a previous set restores the previous namespace;
+  its rows are still there (until evicted).
+- Two models with the same base but different adapters never
+  false-hit each other's rows.
+
+So treat adapter flips like a model swap for latency purposes: cheap
+to do, but the first request afterwards pays a cold prefill.
+
+## Notes
+
+- Adapters must target the loaded base model; llama.cpp rejects
+  mismatched shapes at load with an error, not a crash.
+- In-flight requests keep the adapter set they started with; changes
+  apply from the next admission.
+- The stub backend accepts the whole adapter API as no-ops with
+  distinct handles, so supervisor and cleanup logic is unit-testable
+  (see [testing](testing.md)).
+
+## See also
+
+- [Loading a model](loading.md) - fingerprints and cache identity
+- [Caching](caching.md) - what a namespace switch means for hits
+# Building erllama
+
+erllama is a single OTP application with a single NIF
+(`erllama_nif.so`), in `apps/erllama/` of this repository. The first
+compile builds the vendored `c_src/llama.cpp/` (~3 minutes on a fast machine), then compiles the
+small NIF surface and a CRC table. Subsequent builds reuse the cmake
+cache and finish in seconds.
+
+## Toolchain requirements
+
+| | Required | Notes |
+|---|---|---|
+| Erlang/OTP | **28** | rebar.config declares `{minimum_otp_vsn, "28"}`. |
+| rebar3 | **3.25.0+** | Earlier 3.24.x is fine for compile but the CI pinned version is 3.25.0. |
+| C++17 toolchain | clang 14+ or gcc 11+ | Apple clang as shipped on macOS works. |
+| cmake | **3.20+** | llama.cpp's own minimum is 3.18; we set 3.20 for the FindErlang module. |
+| pthreads | yes | Linked via CMake's `Threads::Threads`. |
+
+Build-time dependencies are platform-specific; the recipes below
+match what CI installs.
+
+## Linux (Ubuntu 24.04 amd64 / arm64)
+
+```bash
+sudo apt-get install -y build-essential cmake
+# Erlang/OTP 28 from erlef setup-beam (manual install also fine).
+asdf install erlang 28.0 && asdf local erlang 28.0
+asdf install rebar 3.25.0 && asdf local rebar 3.25.0
+rebar3 compile
+```
+
+OpenMP is intentionally disabled in `c_src/CMakeLists.txt`
+(`set(GGML_OPENMP OFF ...)`); the system `libgomp.a` ships without
+`-fPIC` on stock Ubuntu, which would break the shared NIF link with
+`R_X86_64_TPOFF32 against hidden symbol gomp_tls_data`. Disabling
+OpenMP at the ggml level avoids that entirely; the GPU paths
+(Metal/CUDA) are unaffected.
+
+CUDA is off by default. Enable with:
+
+```bash
+ERLLAMA_OPTS=-DGGML_CUDA=ON rebar3 compile
+```
+
+## macOS (Apple Silicon and Intel)
+
+```bash
+brew install erlang@28 rebar3 cmake
+echo 'export PATH="$(brew --prefix erlang@28)/bin:$PATH"' >> ~/.zshrc
+rebar3 compile
+```
+
+Metal and Apple BLAS (Accelerate) are auto-detected and on by
+default. Compile is ~30 s after the first ggml build is cached.
+
+## FreeBSD (14.2 / 14.4)
+
+```sh
+# The cached FreeBSD VM image (or a freshly-installed system) ships
+# an older libpcre2 than the git package in the latest pkg repo
+# expects (PCRE2_10.47 not defined). Refresh first so git can load.
+pkg install -y pcre2
+
+# erllama needs OTP 28+; the base `erlang` package is 26.x.
+# erlang-runtime28 installs OTP 28 under /usr/local/lib/erlang28.
+pkg install -y erlang-runtime28 cmake bash gmake git
+
+export PATH="/usr/local/lib/erlang28/bin:/usr/local/bin:$PATH"
+
+# llama.cpp's build-info cmake script invokes `git rev-parse`. When
+# the build directory's owner differs from the user (typical inside
+# CI VMs), git refuses with "dubious ownership" - allow the path.
+git config --global --add safe.directory "$PWD"
+
+# rebar3 isn't always available as a pkg; fetch it once.
+fetch https://github.com/erlang/rebar3/releases/download/3.25.0/rebar3 -o rebar3
+chmod +x rebar3
+
+./rebar3 compile
+```
+
+## Erlang ERTS detection
+
+The build needs `erl_nif.h` from the Erlang installation. erllama
+uses `c_src/CMake/FindErlang.cmake` (adopted from erlang-rocksdb)
+which runs `erl -noshell -eval` to read `code:lib_dir/0` /
+`code:root_dir/0` and exports `ERLANG_ERTS_INCLUDE_PATH`. If the
+caller pre-sets the `ERTS_INCLUDE_DIR` environment variable, that
+takes precedence (useful for cross-compilation or pinned headers).
+
+## What the build produces
+
+- `priv/erllama_nif.so` - the single NIF, statically linked against
+  the vendored `c_src/llama.cpp` (libllama, libggml, ggml-cpu, plus
+  the platform GPU/BLAS backends) and `c_src/crc32c.c`.
+- `_build/default/lib/erllama/ebin/*.beam` - Erlang modules.
+- `_build/cmake/` (under `apps/erllama/` in this repository) - CMake build dir; cached for incremental builds.
+
+## Common build issues
+
+- **`'erl_nif.h' file not found`** - `ERTS_INCLUDE_DIR` is wrong.
+  `FindErlang.cmake` should resolve it automatically; if it fails,
+  set the env var explicitly:
+  `ERTS_INCLUDE_DIR=$(erl -noshell -eval 'io:format("~s",[filename:join([code:root_dir(),"erts-"++erlang:system_info(version),"include"])]),halt().') rebar3 compile`.
+- **`R_X86_64_TPOFF32 against hidden symbol gomp_tls_data`** - your
+  `libgomp.a` is non-PIC. erllama's CMakeLists already sets
+  `GGML_OPENMP OFF` to avoid this. If you re-enabled OpenMP, build
+  a PIC `libgomp` or leave it off.
+- **`PCRE2_10.47 not defined`** when running git on FreeBSD - refresh
+  `pcre2` first: `pkg install -y pcre2`. The cached VM image lags
+  the latest repo.
+- **macOS metal init slow on first model load** - the lazy
+  `llama_backend_init` runs on the first `erllama:load_model/1` call
+  and discovers Metal devices. eunit cases that load a model need
+  a generator timeout >5 s; see
+  `apps/erllama/test/erllama_nif_tests.erl:load_model_rejects_non_existent_path_test_/0`
+  for the pattern.
+
+## Verifying the build
+
+```bash
+rebar3 fmt --check
+rebar3 compile
+rebar3 xref
+rebar3 dialyzer
+rebar3 lint
+rebar3 eunit       # 162 tests, 0 failures
+rebar3 ct          # 7 stub-backend cases pass; 6 real-model cases skip
+```
+
+End-to-end against a real GGUF:
+
+```bash
+LLAMA_TEST_MODEL=/path/to/tinyllama-1.1b-chat.gguf \
+    rebar3 ct --dir apps/erllama/test --suite erllama_real_model_SUITE
+```
+
+Without the env var the suite skips, so default `rebar3 ct` stays
+green on machines without a model file.
+
+## Bumping the vendored llama.cpp
+
+See [UPDATE_LLAMA.md](../apps/erllama/UPDATE_LLAMA.md).
+# Caching guide
+
+erllama's KV cache turns a multi-second prefill into a millisecond
+restore. This guide is the operator's-eye view: what it does, when
+it kicks in, and which knobs to touch.
+
+## The mental model
+
+A transformer's "KV state" is the per-layer key/value tensors
+produced while reading the prompt. Once you have them, generating
+the next token costs one forward pass. Without them, you have to
+re-read every token of the prompt from scratch.
+
+erllama's cache stores those tensors keyed on the **rendered
+prompt bytes that produced them** (ds4-style, content-addressed):
+
+```
+key = sha256(model_fingerprint || quant || ctx_params || rendered_prompt_bytes)
+```
+
+where `rendered_prompt_bytes = detokenize(tokens)`. Keying on the
+rendered bytes rather than the token-id list means the *same* logical
+prompt still hits when it retokenises across turns (chat-template
+wrapping, tool rendering). Same bytes → same key → guaranteed-correct
+restore. There is no fuzzy matching layer; "close enough" is not
+allowed at this level (the longest-byte-prefix lookup is still an
+exact SHA-256 match). The exact tokens travel in the checkpoint
+payload for KV resume.
+
+## Three tiers
+
+```
+ram       ETS slabs in BEAM heap. Lowest latency, smallest budget.
+ram_file  Files on /dev/shm. Fast, capped only by tmpfs size.
+disk      Files on persistent storage. Survives restarts.
+```
+
+The RAM tier is always on and is where models save by default
+(`tier => ram`). Its size is bounded by `ram_tier_budget` (25% of
+system memory by default; see the
+[configuration reference](configuration.md#ram_tier_budget)); when a
+new save does not fit, the least used RAM rows are evicted first.
+Add `ram_file` and `disk` tiers with
+`erllama_cache:add_tier/1` or the `tiers` application environment key;
+each one is a supervised server rooted at a directory. A save is
+written to the tier the model is configured with (`tier` + `tier_srv`
+in its load config); reads consult an in-memory index that fans out to
+the right tier.
+
+```erlang
+ok = erllama_cache:add_tier(#{name => kv_disk, backend => disk,
+                              root => "/var/lib/erllama/kvc"}),
+ok = erllama_cache:add_tier(#{name => kv_shm, backend => ram_file,
+                              root => "/dev/shm/erllama"}),
+erllama_cache:list_tiers().
+%% [#{name => erllama_cache_ram, backend => ram, ...},
+%%  #{name => kv_disk, backend => disk, root => "/var/lib/erllama/kvc", pid => <0.231.0>},
+%%  #{name => kv_shm, backend => ram_file, ...}]
+```
+
+The disk tier is **a first-class citizen**: large models that
+wouldn't fit alongside a working set of warm KV state in RAM can
+let the disk tier hold most of the cache, and warm-restore in
+milliseconds when a hit comes in.
+
+## When does a save happen?
+
+The model process saves at these moments, each with its own
+`save_reason`:
+
+| Reason | When |
+|---|---|
+| `cold` | Right after a cold prefill, at the trimmed-prefix boundary. |
+| `continued` | Every `continued_interval` tokens during generation. |
+| `finish` | At the end of a completion, capturing prompt + reply. |
+| `agent_prefix` | When a request sets `prefix_checkpoint_len`, at that boundary. The row is pinned so eviction keeps it. |
+| `evict` | When you call `erllama:evict/1`. |
+| `shutdown` | When you call `erllama:shutdown/1` or `unload/1`, and when the erllama application stops. |
+
+`evict` and `shutdown` save the live context of every in-flight
+request and are capped by `evict_save_timeout_ms`; the others follow
+the save policy gates below.
+
+A save runs in the model process: it packs the KV state and writes it
+to the model's tier before the model moves on. RAM saves are a memory
+copy. File saves (`ram_file`, `disk`) also take a slot in the writer
+pool (`writer_max_concurrent`); when every slot is busy, the save is
+dropped and counted in `saves_dropped` rather than waited for.
+
+## When does a hit happen?
+
+Every request tries three lookups, in this order:
+
+1. **Exact key.** The key of the whole rendered prompt. Hits when the
+   same prompt was saved before.
+2. **Resume.** Only when you pass `parent_key` (the `finish_key` of
+   an earlier turn) and the new prompt extends that row's text. If
+   the earlier turn's save is still being written, erllama waits up
+   to `session_resume_wait_ms` for it.
+3. **Longest saved prefix.** erllama checks the saved rows of this
+   model from the longest prefix of the prompt down and resumes from
+   the longest one it finds. Each check is an exact key match on that
+   prefix.
+
+Stateless callers (OpenAI/Anthropic-shaped HTTP APIs that resend the
+full conversation each turn) are served by lookup 3 without doing
+anything; `parent_key` only saves the prefix scan when you already
+track turns.
+
+A warm restore can still fail mid-flight: recurrent / hybrid models
+(Mamba, RWKV, Jamba, ...) refuse the 1-token removal the exact-hit
+primer needs unless the arch supports recurrent-state rollback, and
+a stored payload can fail to unpack. Either way the engine drops the
+sequence, bumps the `restore_failed` counter and admits the request
+cold, so the reply stays correct; the hit is just not taken. Partial
+hits (an extended prompt, the common agent case) need no primer and
+stay warm on every family. See the model-families section of the
+loading guide.
+
+## Save policy gates
+
+Saving every prefix would flood the writer pool. erllama gates saves
+behind a few thresholds, all overridable per-model.
+
+| Gate | Default | What it does |
+|---|---|---|
+| `min_tokens` | 512 | Skip saves shorter than this. Prefills under 512 tokens are usually cheaper than the round-trip to disk. |
+| `cold_min_tokens` | 512 | Don't fire a `cold` save for shorter prefills. |
+| `cold_max_tokens` | 30 000 | Cap on cold-save size. Protects against pathological prompts. |
+| `continued_interval` | 2048 | Fire a `continued` save every N generated tokens. |
+| `boundary_trim_tokens` | 32 | Drop the last N tokens before saving. Mid-token, mid-sentence boundaries make poor resume points; trim to a safe alignment. |
+| `boundary_align_tokens` | 2048 | Round the cold-save point down to a multiple of this, so cold saves of similar prompts land on the same boundary. |
+| `session_resume_wait_ms` | 500 | When a `parent_key` is supplied and the cache sees an in-flight finish save, wait up to this long for it to publish before falling through to a fresh prefill. |
+| `prefill_chunk_size` | `max(64, n_batch div 4)` | Per-tick cap on how many tokens a single prefill row contributes. Not a save gate - lives in the same `policy` map but caps the scheduler's per-tick slice so a long prompt never monopolises the batch. `infinity` to disable. |
+
+Bigger `boundary_align_tokens` = fewer probes per longest-prefix
+walk but coarser hit alignment. 2048 is the default; 256 makes
+hits more likely on shorter prompts at the cost of more probes.
+
+## Memory-pressure-driven eviction
+
+`erllama_scheduler` is a polling gen_server that watches a pluggable
+pressure source and evicts cache slabs when pressure crosses a
+watermark. Off by default. Enable in `sys.config`:
+
+```erlang
+{erllama, [
+  {scheduler, #{
+    enabled         => true,
+    pressure_source => system,        %% portable, memsup-backed
+    interval_ms     => 5000,
+    high_watermark  => 0.85,
+    low_watermark   => 0.75,
+    evict_tiers     => [ram, ram_file] %% disk fills to its own quota
+  }}
+]}.
+```
+
+Sources shipped:
+
+- `noop` - always reports zero pressure.
+- `system` - OTP `memsup`. Linux, macOS, BSD, Windows.
+- `nvidia_smi` - sums VRAM across all visible NVIDIA GPUs.
+- `{module, M}` - calls `M:sample/0`. Implement
+  `-behaviour(erllama_pressure)` to write your own.
+
+When the source reports `Used / Total >= high_watermark`, the
+scheduler asks the cache to evict enough bytes to drop the ratio
+below `low_watermark`, scoped to the configured tiers.
+
+## Inspecting the cache
+
+```erlang
+%% Hit/miss/save counters and per-path latency totals.
+erllama_cache:get_counters().
+
+%% Tiers, number of cached rows and bytes held per tier backend.
+erllama_cache:info().
+%% #{tiers => [...], entries => 42,
+%%   bytes => #{ram => 12582912, ram_file => 0, disk => 805306368}}
+
+%% Synchronous full eviction pass: returns {evicted, N}.
+erllama_cache:gc().
+
+%% Free at least N bytes, least used rows first: returns {evicted, N, BytesFreed}.
+erllama_cache:evict_bytes(256 * 1024 * 1024).
+erllama_cache:evict_bytes(256 * 1024 * 1024, [ram, ram_file]).
+```
+
+The counter keys are listed on `erllama_cache:get_counters/0`.
+
+## Disabling the cache
+
+For benchmarking or sanity checks, turn RAM saves off and keep the
+model on the `ram` tier:
+
+```erlang
+{erllama, [
+  {ram_tier_budget, 0}       %% no RAM saves; ram-tier requests run cold
+]}.
+```
+
+Models on a `disk` or `ram_file` tier still save; leave those tiers
+out of the load config to keep the whole node cold.
+
+## See also
+
+- [Loading a model](loading.md) - option-by-option walkthrough.
+- [Configuration reference](configuration.md) - every knob,
+  with defaults.
+- Internals: [cache design](../internals/cache-design.md) and
+  [publish protocol](../internals/publish-protocol.md) for the
+  reasons behind the choices.
+# Configuration reference
+
+erllama configuration lives in two places: the OTP application
+environment (`sys.config`; `apps/erllama/config/sys.config` is the
+example used by `rebar3 shell`) and the per-model option map
+passed to `erllama:load_model/1,2`. This page is the full set.
+
+## Application environment
+
+Every key with its default; all of them are declared in
+`src/erllama.app.src` (`apps/erllama/src/erllama.app.src` in this
+repository).
+
+```erlang
+{erllama, [
+  %% --------------- Cache tiers -----------------------------------
+  %% Extra tiers started with the application (the RAM tier is always on).
+  {tiers, [
+    #{name => kv_disk, backend => disk,     root => "/var/lib/erllama/kvc"},
+    #{name => kv_shm,  backend => ram_file, root => "/dev/shm/erllama"}
+  ]},
+  %% Byte budget of the RAM tier: bytes, {fraction, F} of system memory, or 0.
+  {ram_tier_budget, {fraction, 0.25}},
+
+  %% --------------- Save-policy gates -----------------------------
+  {min_tokens,             512},
+  {cold_min_tokens,        512},
+  {cold_max_tokens,      30000},
+  {continued_interval,    2048},
+  {boundary_trim_tokens,    32},
+  {boundary_align_tokens, 2048},
+
+  %% --------------- Cache flow tunables ---------------------------
+  {evict_save_timeout_ms,  30000},
+  {session_resume_wait_ms,   500},
+  {fingerprint_mode,         safe},   %% safe | gguf_chunked | fast_unsafe
+  %% {writer_max_concurrent,   9},   %% default: 2 * schedulers + 1
+
+  %% --------------- Chat -------------------------------------------
+  {chat_cache_size, 64},              %% per-model template cache (LRU)
+  %% {thinking_signing_key, <<"...">>},
+
+  %% --------------- Observability ----------------------------------
+  {middleware, []},                   %% see guides/middleware.md
+
+  %% --------------- Memory-pressure scheduler ---------------------
+  {scheduler, #{
+    enabled         => false,
+    pressure_source => noop,          %% noop | system | nvidia_smi | {module, M}
+    interval_ms     => 5000,
+    high_watermark  => 0.85,
+    low_watermark   => 0.75,
+    min_evict_bytes => 1048576,
+    evict_tiers     => [ram, ram_file],
+    unload_models_under_pressure => false,
+    model_evictor   => undefined     %% module exporting evict_one/0
+  }}
+]}.
+```
+
+### `tiers`
+
+Each entry is `#{name := atom(), backend := disk | ram_file, root :=
+string()}`; the directory is created if missing and the tier is
+registered under `name`, supervised by erllama. Models reference it
+with `tier_srv => name` and `tier => backend`. The same can be done at
+runtime with `erllama_cache:add_tier/1`; `erllama_cache:list_tiers/0`
+shows what is running.
+
+### `ram_tier_budget`
+
+How much memory the RAM tier may hold. Models on the default `tier =>
+ram` save there, so this is what bounds the cache when you configure
+no other tier.
+
+- `{fraction, F}` (default `{fraction, 0.25}`): `F` of the total
+  system memory, read at startup. Without os_mon's memory data it
+  falls back to `F` of 4 GiB.
+- A byte count, for a fixed budget.
+- `0`: RAM saves are off; requests on the `ram` tier always run cold.
+
+When a save would exceed the budget, the least recently and least
+often used RAM rows are evicted first. A save larger than the whole
+budget, or one that cannot fit because every row is in use, is
+dropped and counted in `saves_dropped`. An invalid value stops the
+application at startup.
+
+### Save-policy gates
+
+See the [caching guide](caching.md#save-policy-gates) for what each
+threshold does. All are overridable per-model via the `policy` map.
+
+### `evict_save_timeout_ms`
+
+How long synchronous `evict` and `shutdown` saves wait for the
+writer to finish before giving up. Defaults to 30 s. Bump for
+8B-class models on slow disks.
+
+### `session_resume_wait_ms`
+
+When a `parent_key` is supplied and the cache sees a matching
+in-flight finish save, it waits up to this long for the save to
+publish before falling through to a cold prefill. 500 ms is enough
+for SSD-backed deployments; bump if you observe back-to-back
+multi-turn cold misses on slow storage.
+
+### `fingerprint_mode`
+
+How a model's fingerprint is derived from its GGUF file when the load
+config has no `fingerprint` (default `gguf_chunked`):
+
+- `gguf_chunked`: file size plus the first 64 MiB and the last 4 MiB.
+  Constant cost.
+- `safe`: SHA-256 of the whole file, about half a second per GB.
+- `fast_unsafe`: absolute path, size and modification time.
+
+See [Loading a model](loading.md#fingerprint_mode) for when to pick
+which.
+
+### `writer_max_concurrent`
+
+Upper bound on cache saves written concurrently. Defaults to twice
+the number of schedulers plus one.
+
+### `chat_cache_size`
+
+Number of per-model chat template handles kept in the LRU used by
+`chat/3` and `chat_apply/3`. One entry per loaded model is enough;
+the default 64 only matters with many models.
+
+### `thinking_signing_key`
+
+Binary key used to sign the signature attached to `{thinking_end,
+Sig}` events so a client cannot forge a thinking block on a later
+turn. Unset or `<<>>` disables signing.
+
+### `native_log_level`
+
+Forward llama.cpp / ggml native log lines into Erlang's `logger`
+under the domain `[erllama, native]`. One of `none | error | warning
+| info | debug`; default `warning` (quiet). `info` surfaces the full
+model-load banner. Read once at application start by the
+`erllama_log` receiver.
+
+```erlang
+application:set_env(erllama, native_log_level, info).
+```
+
+### `middleware`
+
+Global middleware chain applied to every API call; see the
+[middleware guide](middleware.md).
+
+### `scheduler`
+
+See the [caching guide](caching.md#memory-pressure-driven-eviction).
+`model_evictor` must name a loadable module exporting `evict_one/0`
+(the `erllama_model_evictor` behaviour).
+
+## Per-model options
+
+Passed to `erllama:load_model/1,2`:
+
+```erlang
+#{
+  backend           => erllama_model_llama,
+  model_path        => "/path/to/x.gguf",
+  model_opts        => #{n_gpu_layers => 99},
+  context_opts      => #{
+    n_ctx           => 4096,
+    n_batch         => 512,
+    n_seq_max       => 1,        %% > 1 enables the multi-tenant scheduler
+    flash_attn      => auto,     %% auto | boolean() | enabled | disabled
+    type_k          => f16,      %% KV type for keys: auto | f16 | f32 | bf16
+                                 %% | q4_0 | q5_0 | q5_1 | q8_0 | f8_e4m3
+    type_v          => f16,      %% KV type for values, same set
+    moe_cache_size  => 0,        %% device cache (bytes) for host-resident
+                                 %% MoE experts; 0 disables [experimental]
+    moe_cache_cpu_share => 0.0,  %% share of cache misses run on the CPU
+    decode_budget_ms => 30000    %% per-step decode budget; 0 disables
+  },
+  fingerprint       => <<32 bytes>>,
+  fingerprint_mode  => safe,
+  quant_type        => q4_k_m,
+  quant_bits        => 4,
+  ctx_params_hash   => <<32 bytes>>,
+  context_size      => 4096,
+  tier_srv          => my_disk,
+  tier              => disk,
+  policy            => #{
+    min_tokens             => 256,
+    cold_min_tokens        => 256,
+    cold_max_tokens        => 8192,
+    continued_interval     => 256,
+    boundary_trim_tokens   => 32,
+    boundary_align_tokens  => 256,
+    session_resume_wait_ms => 500,
+    prefill_chunk_size     => 1024   %% per-tick prefill slice cap
+  }
+}
+```
+
+### `prefill_chunk_size`
+
+Per-tick prefill slice cap. Default `max(64, n_batch div 4)`; pass
+`infinity` to disable. Lives in the `policy` map for parity with
+the save-policy gates but does not gate saving - it caps how many
+tokens a single prefill row contributes to one `step_tick`, so a
+long prompt is sliced across multiple ticks and concurrent decoders
+keep making progress between chunks.
+
+### `n_seq_max`
+
+Maximum concurrent sequences. Belongs under `context_opts`, not the
+`policy` map - it is a context shape, not a save-policy gate.
+Default `1` (single-tenant). Set higher to opt into multi-tenant
+co-batched scheduling.
+
+When `n_seq_max` is too low for the concurrent-session count, an
+admission with no free seq blocks by default. Pass
+`on_full => error` on `complete/3` / `stream/3` to fail fast with
+`{error, seq_capacity}` instead, and size capacity up front with
+`available_seqs` / `n_seq_max` from `model_info/1`.
+
+### `decode_budget_ms`
+
+Per-step wall-clock budget for a single `llama_decode`. Default
+`30000`; `0` disables. A decode that exceeds it is aborted via the
+context's ggml abort callback and returns `{error, decode_timeout}`,
+so a wedged decode can never block the model process indefinitely.
+The engine recovers in place (recreates the context, model stays
+loaded) rather than cold-reloading. Recovery drops only the live
+in-context KV cells and sticky-session pins - the tiered cache
+(RAM/disk rows) persists, so a subsequent request still reuses
+cached prefixes through the normal warm-restore lookup rather than
+starting fully cold. The same callback honours `erllama:cancel/1`,
+which interrupts an in-flight decode and surfaces
+`{error, decode_aborted}`. A legitimate step is sub-second on a
+loaded model, so the default only trips on a genuine wedge; lower it
+if you want a tighter bound.
+
+See [loading a model](loading.md) for the per-field walkthrough.
+
+## Sampling reference
+
+Per-request option keys mirroring the llama.cpp sampler surface.
+Every key is optional; a stage is only added to the chain when its
+key departs from the neutral default, so an empty option map is pure
+greedy decoding.
+
+| Key | Default | Stage |
+|---|---|---|
+| `temperature` | 0.0 | 0 or absent = greedy terminal; > 0 = temperature scaling + seeded sampling (`dist`). |
+| `seed` | 0 | RNG seed for the sampling terminal (no-op under greedy). |
+| `top_k` | off | Keep the k most likely tokens. |
+| `top_p` | 1.0 | Nucleus sampling (< 1.0 enables). |
+| `min_p` | 0.0 | Minimum relative probability (> 0 enables). |
+| `typical_p` | 1.0 | Locally typical sampling (< 1.0 enables). |
+| `top_n_sigma` | off | Keep tokens within n standard deviations of the max logit (> 0 enables). |
+| `xtc_probability` / `xtc_threshold` | 0.0 / 0.1 | XTC: with probability p, cut the most-likely tokens above the threshold. |
+| `dynatemp_range` / `dynatemp_exponent` | 0.0 / 1.0 | Dynamic temperature (entropy-scaled) around `temperature`. |
+| `min_keep` | 1 | Floor on candidates kept by top_p / min_p / typical_p / xtc. |
+| `repetition_penalty` | 1.0 | Classic repetition penalty (with `penalty_last_n`, default 64). |
+| `frequency_penalty` / `presence_penalty` | 0.0 | OpenAI-style penalties, same window. |
+| `dry_multiplier` | 0.0 | DRY anti-repetition (> 0 enables) with `dry_base` 1.75, `dry_allowed_length` 2, `dry_penalty_last_n` 64, `dry_sequence_breakers` (default `["\n", ":", "\"", "*"]`). |
+| `mirostat` | 0 | `1` or `2` replaces every truncation stage with the mirostat controller (`mirostat_tau` 5.0, `mirostat_eta` 0.1) on top of `temperature`. |
+| `logit_bias` | [] | `[{TokenId, Bias}]` added to the logits before anything else. |
+| `ignore_eos` | false | Bias every end-of-generation token to -inf (generation runs to `response_tokens`). |
+| `infill` | false | llama.cpp's FIM-oriented final filter; combine with the `fim_*` ids from `erllama:vocab_info/1`. |
+| `grammar` (+ lazy keys) | off | GBNF constraint; see the tool-calls guide. |
+| `logprobs` | 0 | 1..32: report each token's full-vocab logprob and top-N alternatives as `{logprobs, _}` stream events / the `logprobs` result key. Computed on the raw model distribution, before any sampler stage. |
+
+Chain order (llama.cpp's): grammar -> logit_bias -> penalties -> dry
+-> top_n_sigma -> top_k -> typical_p -> top_p -> min_p -> xtc ->
+infill -> temperature -> dist. With `mirostat => 1 | 2` the middle
+stages are skipped entirely, as upstream does.
+
+## Speculation
+
+The per-request `speculative` option enables draft-model-free ngram
+speculation (see [generating text](generation.md#speculative-decoding)
+for usage). It is a decode strategy, not a sampler stage: output is
+unchanged, only latency improves. `speculative => #{type => mtp,
+n_max => 2}` drafts with an MTP head instead (experimental): load the
+head with the model as `draft_model` (a GGUF path) and, optionally,
+`draft_model_opts` (its load options; `load_mtp => true` is always
+set).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `n_match` | 24 | Token window hashed for the ngram lookup. Smaller windows draft more but mispredict more. |
+| `n_max` | 64 | Cap on drafted tokens per verify tick (also bounded by `n_batch` and the remaining `response_tokens`). |
+| `n_min` | 48 | Drafts shorter than this are discarded rather than verified. |
+
+The speculator is one shared table per model, sized 16 MiB,
+created on the first speculative request and reused while requests
+carry the same config.
+
+Speculation is silently skipped, with the request decoding
+normally, when:
+
+- other requests are active on the same model (it resumes when the
+  request is alone again);
+- the model family is recurrent or hybrid (their memories refuse
+  the partial KV rollback a draft miss needs), unless the request
+  drafts with MTP and the context keeps `n_rs_seq >= n_max`
+  recurrent-state snapshots;
+- the request drafts with MTP and does not sample greedily
+  (`temperature` above 0, or a `grammar`);
+- the request sets `thinking => enabled` or `logprobs`;
+- the backend does not support it (the stub does; a llama model
+  with thinking markers configured does not).
+
+Requests that enabled the option report
+`speculative => #{drafted => N, accepted => N}` on the result /
+done stats either way, so you can see whether drafts are landing.
+
+## Inspecting effective config
+
+```erlang
+1> application:get_env(erllama, scheduler).
+{ok, #{enabled => true, ...}}
+
+2> erllama_scheduler:status().
+#{enabled => true, pressure_source => system, ...}
+
+3> erllama_cache:info().
+#{tiers => [#{name => erllama_cache_ram, backend => ram, ...}, ...],
+  entries => 12,
+  bytes => #{ram => 12582912, ram_file => 0, disk => 805306368}}
+
+4> erllama:model_info(<<"chat">>).
+{ok, #{id => <<"chat">>, status => idle, context_size => 8192,
+       quant_type => q4_k_m, tier => disk, n_seq_max => 4, ...}}
+```
+# Embeddings
+
+Turning text into vectors with an embedding-capable model. You need
+this page when you build retrieval, clustering, or semantic search on
+top of erllama instead of a separate embedding service.
+
+## Load with embeddings enabled
+
+The context must be opened in embeddings mode:
+
+```erlang
+{ok, M} = erllama:load_model(#{
+    model_path => "/srv/models/nomic-embed-text-v1.5.Q8_0.gguf",
+    context_opts => #{embeddings => true, n_ctx => 2048}
+}).
+```
+
+Use a model trained for embeddings. A chat model's vectors are not
+meaningfully comparable; dedicated embedding GGUFs (nomic-embed,
+bge, gte, e5, ...) are.
+
+## Embed
+
+```erlang
+{ok, Vec} = erllama:embed(M, <<"the quick brown fox">>),
+length(Vec).   %% the model's embedding dimension
+```
+
+`embed/2` accepts a binary (tokenized for you) or a token list. The
+result is the sequence-pooled embedding as a float list.
+
+Batch over several inputs in one call:
+
+```erlang
+{ok, Vecs} = erllama:embed_batch(M, [
+    <<"first document">>,
+    <<"second document">>,
+    TokenList
+]).
+```
+
+`embed_batch/2` preserves order, mixes binaries and token lists, and
+stops at the first error.
+
+## Cosine similarity
+
+Vectors are not normalized for you:
+
+```erlang
+cosine(A, B) ->
+    Dot = lists:sum(lists:zipwith(fun erlang:'*'/2, A, B)),
+    NA = math:sqrt(lists:sum([X * X || X <- A])),
+    NB = math:sqrt(lists:sum([X * X || X <- B])),
+    Dot / (NA * NB).
+```
+
+## Notes
+
+- Calling `embed/2` on a context without `embeddings => true`
+  returns an error; generation calls on an embeddings context are
+  equally not supported. Load two model instances when you need
+  both (they share the cache infrastructure, not the weights).
+- Inputs longer than `n_ctx` fail with `{error, context_overflow}`;
+  chunk your documents first.
+- The stub backend returns deterministic 16-dimensional vectors, so
+  you can unit-test your retrieval plumbing without a model (see
+  [testing](testing.md)).
+
+## See also
+
+- [Loading a model](loading.md) - context options
+- [Testing](testing.md) - stub-backed embedding tests
+# Examples
+
+Drop-in patterns for common erllama workflows. Each block is a
+self-contained snippet that runs from `rebar3 shell` after
+`{ok, _} = application:ensure_all_started(erllama)` (the boot is
+omitted from the snippets; assume it's there).
+
+## 10-second smoke test (no model required)
+
+The stub backend runs the whole API without a GGUF or a NIF. From
+`rebar3 shell`:
+
+```erlang
+1> {ok, _} = application:ensure_all_started(erllama).
+2> {ok, M} = erllama:load_model(#{
+       backend => erllama_model_stub,
+       policy => #{min_tokens => 1, cold_min_tokens => 1,
+                   boundary_trim_tokens => 0, boundary_align_tokens => 1}
+   }).
+3> {ok, #{cache_hit_kind := cold}} =
+       erllama:complete(M, <<"one two three four">>, #{response_tokens => 4}).
+4> {ok, #{cache_hit_kind := exact}} =
+       erllama:complete(M, <<"one two three four">>, #{response_tokens => 4}).
+5> erllama_cache:get_counters().
+6> ok = erllama:unload(M).
+```
+
+The second completion is a byte-exact cache hit on the first one's
+cold save, restored from the RAM tier. The small `policy` lets a
+four-word prompt be saved; the defaults only save from 512 tokens. Nothing touches llama.cpp: `llama_backend_init` never
+runs, so there is no Metal/CUDA discovery cost.
+
+## 1. Load a model and run a one-shot completion
+
+```erlang
+ok = erllama_cache:add_tier(#{name => my_disk, backend => disk,
+                              root => "/var/lib/erllama/kvc"}),
+{ok, Bin} = file:read_file("/srv/models/tinyllama-1.1b-chat.Q4_K_M.gguf"),
+Fp = crypto:hash(sha256, Bin),
+
+{ok, M} = erllama:load_model(#{
+    backend          => erllama_model_llama,
+    model_path       => "/srv/models/tinyllama-1.1b-chat.Q4_K_M.gguf",
+    fingerprint      => Fp,
+    fingerprint_mode => safe,
+    quant_type       => q4_k_m,
+    quant_bits       => 4,
+    ctx_params_hash  => crypto:hash(sha256, term_to_binary({2048, 512})),
+    context_size     => 2048,
+    tier_srv         => my_disk,
+    tier             => disk
+}),
+
+{ok, #{reply := Reply}} =
+    erllama:complete(M, <<"Once upon a time, in a quiet village">>),
+
+io:format("~s~n", [Reply]),
+ok = erllama:unload(M).
+```
+
+First call cold-prefills the prompt and async-saves cold + finish
+rows. Repeating the same call hits the cache via the exact-key path.
+
+## 2. Stateless HTTP server (resends full conversation per turn)
+
+```erlang
+%% Inside your request handler. The cache walks the new prompt's
+%% tokens backward by `boundary_align_tokens` and resumes from the
+%% longest published prefix automatically - no parent_key needed.
+handle_chat(ModelId, Prompt) ->
+    {ok, #{reply := Reply}} =
+        erllama:complete(ModelId, Prompt, #{response_tokens => 256}),
+    {200, [{"Content-Type", "text/plain"}], Reply}.
+```
+
+Hits show up as `hits_longest_prefix` in `erllama_cache:get_counters/0`.
+
+## 3. Multi-turn Erlang-native session (tracks parent_key)
+
+The session layer threads `parent_key` between turns. `complete/2,3`
+returns the `finish_key` for the full context - pass it as
+`parent_key` on the next turn.
+
+```erlang
+chat(Model, Prompt, undefined) ->
+    {ok, #{reply := Reply, finish_key := K}} =
+        erllama:complete(Model, Prompt, #{}),
+    {Reply, K};
+chat(Model, Prompt, ParentKey) ->
+    {ok, #{reply := Reply, finish_key := K}} =
+        erllama:complete(Model, Prompt, #{parent_key => ParentKey}),
+    {Reply, K}.
+
+%% Driver.
+{R1, K1} = chat(M, <<"User: hello\nAssistant:">>, undefined),
+{R2, _K2} = chat(M,
+    <<"User: hello\nAssistant: ", R1/binary,
+      "\nUser: tell me a joke\nAssistant:">>,
+    K1),
+ok.
+```
+
+Passing `parent_key` skips the longest-prefix walk and resumes
+directly from the previous turn's finish save. `finish_key` is
+`undefined` if the finish save was suppressed (token count below
+`min_tokens`); guard with a pattern match if your sessions can be
+that short.
+
+## 4. Multiple loaded models
+
+Model ids are `binary()` (the registered name).
+
+```erlang
+{ok, _} = erllama:load_model(<<"tiny">>, TinyConfig),
+{ok, _} = erllama:load_model(<<"big">>,  BigConfig),
+
+{ok, #{reply := R1}} = erllama:complete(<<"tiny">>, <<"summarise: ...">>),
+{ok, #{reply := R2}} = erllama:complete(<<"big">>,  <<"deep analysis of: ...">>),
+
+ok = erllama:unload(<<"tiny">>),
+ok = erllama:unload(<<"big">>).
+```
+
+Both share one `erllama_cache` instance. Cache rows are scoped by
+fingerprint, so the two models never collide.
+
+## 5. Concurrent agents on a shared system prompt
+
+```erlang
+ModelId = <<"assistant">>,
+SharedPrefix = <<"You are a helpful assistant.\n">>,
+Parent = self(),
+
+%% Spawn N workers; each appends a different user query but they
+%% all start with the same prefix. After the first agent's cold
+%% prefill saves, every subsequent agent gets a longest-prefix hit
+%% on the shared part and only prefills its tail.
+Workers = [
+    spawn(fun() ->
+        Q = list_to_binary(io_lib:format("Worker ~p question.", [N])),
+        Prompt = <<SharedPrefix/binary, Q/binary>>,
+        {ok, #{reply := Reply}} = erllama:complete(ModelId, Prompt),
+        Parent ! {N, Reply}
+    end) || N <- lists:seq(1, 8)
+],
+
+%% Collect.
+Replies = [receive {N, R} -> {N, R} end || N <- lists:seq(1, 8)],
+Replies.
+```
+
+## 6. Streaming tokens (`stream/3`) with cancellation
+
+```erlang
+{ok, Tokens} = erllama:tokenize(ModelId, <<"Once upon a time">>),
+{ok, Ref} = erllama:stream(ModelId, Tokens,
+                           #{response_tokens => 200}),
+
+loop(Ref) ->
+    receive
+        {erllama, Ref, {token, Fragment}} ->
+            io:put_chars(Fragment),
+            loop(Ref);
+        {erllama, Ref, {done, _Stats}} ->
+            io:nl(),
+            ok;
+        {erllama, Ref, {error, Reason}} ->
+            {error, Reason}
+    after 30000 ->
+        erllama:cancel(Ref),
+        %% Still drain the final done message after cancel.
+        loop(Ref)
+    end.
+```
+
+`cancel/1` is observed at the next inter-token boundary; the model
+always emits a final `{erllama, Ref, {done, Stats}}` with
+`#{cancelled => true}`.
+
+## 7. Chat and embeddings
+
+```erlang
+%% One chat turn: render through the model's template, generate,
+%% parse. Messages are maps; see guides/tool-calls.md for tools.
+{ok, #{message := #{content := Answer}, stats := Stats}} =
+    erllama:chat(ModelId, [
+        #{role => system, content => <<"You are concise.">>},
+        #{role => user,   content => <<"What's 2+2?">>}
+    ], #{response_tokens => 16, temperature => 0.0}).
+```
+
+```erlang
+%% Embeddings need a model loaded with context_opts => #{embeddings => true}.
+{ok, Vec}  = erllama:embed(ModelId, <<"The quick brown fox.">>),
+{ok, Vecs} = erllama:embed_batch(ModelId, [<<"alpha">>, <<"beta">>, <<"gamma">>]).
+```
+
+## 8. Grammar-constrained sampling (GBNF)
+
+```erlang
+%% Force the model to emit a JSON-shaped string with a digit value.
+Grammar = <<
+    "root ::= \"{\" ws \"\\\"n\\\":\" ws digit \"}\"\n"
+    "digit ::= [0-9]\n"
+    "ws    ::= [ \\t\\n]*"
+>>,
+{ok, Toks} = erllama:tokenize(ModelId, <<"Reply with JSON:">>),
+{ok, Ref}  = erllama:stream(ModelId, Toks,
+                           #{response_tokens => 32, grammar => Grammar}).
+```
+
+The grammar is per-request: the sampler chain is reset to grammar →
+greedy for the duration of the request and cleared on completion or
+cancellation.
+
+## 9. Stop sequences
+
+Halt generation as soon as one of the caller-supplied strings
+appears in the detokenised output. The match is trimmed from the
+streamed text and from the synchronous `reply`; the matched binary
+is reported as `stop_sequence` in the result map and in the
+streaming `Stats`.
+
+```erlang
+{ok, #{reply := Reply, finish_reason := FinishReason} = Result} =
+    erllama:complete(ModelId, <<"Write a short list, then say END.">>,
+                     #{response_tokens => 64,
+                       stop_sequences => [<<"END">>, <<"\n\nUser:">>]}),
+case maps:find(stop_sequence, Result) of
+    {ok, S} ->
+        %% Generation halted on a caller-supplied stop string.
+        %% FinishReason is `stop`; `reply` has been trimmed at the
+        %% first occurrence of S.
+        io:format("stopped at ~p, reply=~p~n", [S, Reply]);
+    error ->
+        %% No stop string fired: FinishReason is `length`, `stop`
+        %% (natural EOG), or `cancelled`.
+        io:format("finished ~p, reply=~p~n", [FinishReason, Reply])
+end.
+```
+
+Streaming works the same way: the matched string never appears in
+any `{erllama, _, {token, _}}` chunk, and the final
+`{erllama, _, {done, Stats}}` carries the matched value:
+
+```erlang
+{ok, Tokens} = erllama:tokenize(ModelId, Prompt),
+{ok, Ref} = erllama:stream(ModelId, Tokens,
+                          #{response_tokens => 200,
+                            stop_sequences => [<<"\n\nUser:">>]}),
+
+receive
+    {erllama, Ref, {done, #{stop_sequence := <<"\n\nUser:">>}}} ->
+        stopped_at_user_turn;
+    {erllama, Ref, {done, _Stats}} ->
+        finished_without_match
+end.
+```
+
+The first occurrence by **text position** wins; the scanner holds
+back the last `(max_stop_len - 1)` bytes of each chunk so a match
+crossing a chunk boundary is still detected, then flushes the tail
+on terminal end when no match fired.
+
+## 10. Extended thinking (`thinking` / `thinking_end`)
+
+Some LLMs emit a "thinking" phase before their actual answer -
+typically text wrapped in template-defined markers like
+`<think>...</think>`. erllama surfaces those thoughts as a
+separate stream so Anthropic-Messages SDKs can render and verify
+them.
+
+### Enabling thinking on a real model
+
+Tell the backend which token strings open and close a thinking
+block for *this* GGUF. Each model has its own - qwen3 uses
+`<think>`/`</think>`, deepseek-r1 uses different markers. The
+strings are tokenised through the model's own vocabulary at load
+time.
+
+```erlang
+erllama:load_model(<<"qwen3-thinking">>, #{
+    backend => erllama_model_llama,
+    model_path => "/models/qwen3-7b.gguf",
+    context_size => 8192,
+    thinking_markers => #{
+        start => <<"<think>">>,
+        'end' => <<"</think>">>
+    }
+}).
+```
+
+Omitting `thinking_markers` (or passing `#{}`) keeps the backend
+on the non-thinking path - requests with `thinking => enabled`
+behave identically to a normal text request, no thinking messages
+arrive.
+
+For tamper-proof signatures on each thinking block, set a
+node-wide HMAC key once at boot:
+
+```erlang
+{erllama, [
+    {thinking_signing_key, <<"a-32-byte-secret-or-longer">>}
+]}.
+```
+
+`erllama_model_llama:thinking_signature` (arity 3) HMACs the observed
+thinking text with this key. Leaving it unset returns `<<>>`, the
+documented "no signature" path - the downstream forwards no
+`signature_delta` event.
+
+### Per-request usage
+
+```erlang
+{ok, Tokens} = erllama:tokenize(<<"qwen3-thinking">>, <<"Solve: 23 * 17.">>),
+{ok, Ref} = erllama:stream(<<"qwen3-thinking">>, Tokens,
+                          #{response_tokens => 256,
+                            thinking => enabled}),
+Result = loop(Ref, <<>>, <<>>, <<>>).
+
+loop(Ref, Thinking, Answer, Sig) ->
+    receive
+        {erllama, Ref, {thinking, Bin}} ->
+            loop(Ref, <<Thinking/binary, Bin/binary>>, Answer, Sig);
+        {erllama, Ref, {thinking_end, NewSig}} ->
+            loop(Ref, Thinking, Answer, NewSig);
+        {erllama, Ref, {token, Bin}} when is_binary(Bin) ->
+            loop(Ref, Thinking, <<Answer/binary, Bin/binary>>, Sig);
+        {erllama, Ref, {done, _Stats}} ->
+            #{thinking => Thinking, answer => Answer, signature => Sig}
+    end.
+```
+
+### Capping the thinking phase (`thinking_budget_tokens`)
+
+Anthropic's API takes a `thinking.budget_tokens` hint that caps
+the thinking phase. erllama honours it as the maximum number of
+`{thinking, _}` payloads to deliver. Once the budget is
+reached, the scheduler synthesises the `{thinking_end, Sig}`
+close immediately and routes any further model-emitted thinking
+tokens through the normal post-thinking pipeline so generation
+still progresses.
+
+```erlang
+{ok, Ref} = erllama:stream(<<"qwen3-thinking">>, Tokens,
+                          #{response_tokens => 256,
+                            thinking => enabled,
+                            thinking_budget_tokens => 64}).
+```
+
+Non-positive values and a missing key both mean "no cap".
+
+## 11. Tool calls
+
+```erlang
+Tools = [#{name => <<"get_weather">>,
+           description => <<"Current weather for a city">>,
+           parameters => #{type => object,
+                           properties => #{city => #{type => string}},
+                           required => [city]}}],
+{ok, #{message := #{tool_calls := Calls}}} =
+    erllama:chat(ModelId,
+                 [#{role => user, content => <<"Weather in Paris?">>}],
+                 #{tools => Tools, temperature => 0.0}).
+%% Calls = [#{name => <<"get_weather">>,
+%%            arguments => #{<<"city">> => <<"Paris">>}, id => undefined}]
+```
+
+The full loop (run the tool, append a `tool` message, call again) and
+the streaming form (`chat_apply/3` + `stream/3` + `chat_parse/3`) are
+in the [tool-calls guide](tool-calls.md).
+
+## 12. Warm a session without sampling (`prefill_only/2,3`)
+
+Useful for priming the cache before a burst of short follow-ups,
+or for holding a warm session across long pauses without consuming
+generation budget.
+
+```erlang
+{ok, SysToks} = erllama:render_chat_template(ModelId, #{
+    messages => [
+        #{role => system, content => SystemPrompt},
+        #{role => user,   content => FirstUserTurn}
+    ]
+}),
+{ok, #{finish_key := FK,
+       committed_tokens := N,
+       cache_hit_kind := cold}} =
+    erllama:prefill_only(ModelId, SysToks),
+
+%% Later turn: pass FK as parent_key so the next complete/3 skips
+%% the longest-prefix walk and resumes from the warm row.
+{ok, #{reply := R}} =
+    erllama:complete(ModelId, NextUserTurn, #{parent_key => FK}).
+```
+
+`finish_key` is `undefined` if the prompt was shorter than
+`min_tokens` and the finish save was suppressed.
+
+`prefill_only/3` accepts `Opts` with `parent_key`, useful when
+chaining cache-warming calls across turns deterministically rather
+than relying on the implicit longest-prefix walk:
+
+```erlang
+%% Materialise turn-1 bytes into cache.
+{ok, #{finish_key := K1}} = erllama:prefill_only(ModelId, Turn1Tokens),
+
+%% Extend the same prefix with turn 2's tokens; only the suffix
+%% runs through prefill, returning K2 for the longer prompt.
+{ok, #{finish_key := K2,
+       cache_hit_kind := partial,
+       cache_delta := #{read := R, created := C}}} =
+    erllama:prefill_only(ModelId,
+                         Turn1Tokens ++ Turn2Tokens,
+                         #{parent_key => K1}).
+```
+
+## 13. Sticky sessions (`session_id` + `end_session/2`)
+
+A `session_id` (any term) pins the request's seq_id across turns
+so the next turn whose prompt continues the stored tokens
+truncates-and-prefills in place on the already-live KV cells -
+no `kv_unpack` from disk. The HTTP server's conversation id is
+the natural value; nothing here is HTTP-specific.
+
+```erlang
+SessionId = ConvId,  %% your auth layer's conversation identifier
+
+%% Turn 1: cold or partial via longest-prefix; on finish the
+%% seq_id stays pinned to SessionId.
+{ok, #{generated := Gen1}} =
+    erllama:complete(ModelId, Turn1Prompt,
+                     #{session_id => SessionId,
+                       response_tokens => 32}),
+
+%% Turn 2: the prompt extends the stored prefix (prior prompt +
+%% generated). cache_hit_kind comes back as `sticky`: no disk
+%% read, just suffix prefill on the live cells.
+{ok, #{cache_hit_kind := sticky}} =
+    erllama:complete(ModelId, Turn2Prompt,
+                     #{session_id => SessionId,
+                       response_tokens => 32}),
+
+%% End the conversation explicitly when the user logs out / TTL
+%% expires. Idempotent; unknown ids are a no-op.
+ok = erllama:end_session(ModelId, SessionId).
+```
+
+Constraints:
+
+- Concurrent admits on the same `session_id` return `{error,
+  sticky_busy}`; serialise per session (typical HTTP per-user
+  request pipelines do this naturally).
+- A new prompt that *diverges* from the stored tokens evicts the
+  sticky seq (KV cleared, seq returned to idle) and falls back to
+  the normal cold/warm path - useful when a user starts a fresh
+  conversation while a prior one was still active.
+- The sticky map is bounded by `n_seq_max`. Sessions that overrun
+  the pool will see `{error, sticky_busy}` until older sessions
+  end (or you can pre-`end_session` LRU ones from your own
+  scheduler).
+
+## 14. Chat-template continuation (`continue/3`)
+
+`stream/3` with `session_id` reuses the live KV cells across turns,
+but only when the new prompt's tokens are a strict prefix extension
+of what was stored on the prior turn. Production chat templates
+typically render different role markers when the same first user
+message is wrapped in a 1-message vs an N-message history, so the
+retokenised prefix on turn N does not equal the stored tokens from
+turn N-1 - the sticky path evicts the seq and admits cold every
+single turn.
+
+`continue/3` lets the caller assert "here is the new tokenised
+tail" and the engine appends it directly on top of the resident KV,
+with no prefix equality check and no cache lookup. The caller
+takes the contract: if the asserted tail is wrong the generation is
+garbage tokens, but engine state stays consistent.
+
+```erlang
+SessionId = ConvId,
+
+%% Turn 1: render the full conversation as today, stream/3 pins the
+%% session on finish.
+{ok, Turn1Tokens} = erllama:render_chat_template(ModelId, #{
+    messages => [#{role => <<"user">>, content => Q1}]
+}),
+{ok, Ref1} = erllama:stream(ModelId, Turn1Tokens,
+                           #{session_id => SessionId,
+                             response_tokens => 64}),
+{Reply1, Stats1} = drain(Ref1),
+
+%% After turn 1, the session holds prompt + reply on its pinned seq.
+PriorTokenCount = maps:get(prompt_tokens, Stats1)
+                + maps:get(completion_tokens, Stats1),
+
+%% Turn 2: re-render the full conversation, then slice off the
+%% tokens the engine already has and pass only the new tail to
+%% continue/3. No need for the slice to match what the model
+%% actually decoded - continue/3 trusts the caller.
+{ok, Turn2Tokens} = erllama:render_chat_template(ModelId, #{
+    messages => [
+        #{role => <<"user">>, content => Q1},
+        #{role => <<"assistant">>, content => Reply1},
+        #{role => <<"user">>, content => Q2}
+    ]
+}),
+Suffix = lists:nthtail(PriorTokenCount, Turn2Tokens),
+{ok, Ref2} = erllama:continue(ModelId, Suffix,
+                              #{session_id => SessionId,
+                                to => self(),
+                                response_tokens => 64}),
+{Reply2, Stats2} = drain(Ref2).
+%% Stats2.cache_hit_kind = continuation
+%% Stats2.cache_delta.read = PriorTokenCount
+%% Stats2.cache_delta.created = length(Suffix) + completion_tokens
+
+ok = erllama:end_session(ModelId, SessionId).
+```
+
+During caller development it is worth running the slicing path in
+debug mode and asserting `StoredTokens ++ Suffix == Turn2Tokens` -
+when the chat template renders identically across turns the slice
+will be a true tail, and the assertion validates the caller's
+math. In production, drop the assertion: the whole point of
+`continue/3` is that the slice need not match.
+
+Errors:
+
+- `{error, no_session}` - the session id is not known to the model.
+  Falls back to the cold/warm path: rebuild the conversation and
+  call `stream/3` instead.
+- `{error, sticky_busy}` - an earlier request on the same session
+  is still in flight. Serialise calls per session id (typical HTTP
+  per-user pipelines do this naturally).
+- `{error, {transcript_mismatch, Detail}}` - only when the optional
+  `expect_committed` guard is set and diverges (see below).
+
+`parent_key` is ignored on the `continue/3` path because no cache
+lookup runs. The caller-asserted tail is the entire admission
+contract.
+
+### Guarding the splice (`expect_committed`)
+
+`continue/3` trusts the tail, so a caller whose view of the session
+drifted will silently produce garbage. To catch that, reconstruct
+the prior turn's exact committed tokens from `Stats.generated` (the
+`done` Stats now carry the exact generated token ids) and
+pass them as `expect_committed`. The engine checks they equal the
+session's stored context before prefilling:
+
+```erlang
+PriorCommitted = Turn1Prompt ++ maps:get(generated, Stats1),
+{ok, Ref2} = erllama:continue(ModelId, Suffix,
+                              #{session_id => SessionId,
+                                to => self(),
+                                response_tokens => 64,
+                                expect_committed => PriorCommitted}),
+```
+
+On a mismatch the call returns
+`{error, {transcript_mismatch, #{stored_len, expected_len, diverge_at}}}`
+and prefills nothing; the seq stays pinned, so the caller can re-sync
+its transcript and retry (or fall back to `stream/3`). Omit
+`expect_committed` to keep the historical trust-the-tail behaviour.
+
+## 15. Multi-tenant concurrent decoding (`n_seq_max`)
+
+Default is single-tenant. Opt in with `context_opts.n_seq_max > 1`
+and up to N requests prefill and decode concurrently through one
+`llama_decode` per tick.
+
+```erlang
+{ok, _} = erllama:load_model(<<"chat">>, Config#{
+    context_opts => #{n_ctx => 8192, n_batch => 4096, n_seq_max => 4}
+}),
+
+Parent = self(),
+Workers = [
+    spawn(fun() ->
+        Q = list_to_binary(io_lib:format("Worker ~p question.", [N])),
+        {ok, #{reply := R}} = erllama:complete(<<"chat">>, Q),
+        Parent ! {N, R}
+    end) || N <- lists:seq(1, 4)
+],
+[receive {N, _R} -> ok end || N <- lists:seq(1, 4)].
+```
+
+Per-request samplers are isolated: each worker can pass its own
+`temperature`, `seed`, or `grammar` in the `Opts` map without
+spilling sampler state across the other in-flight requests.
+Admissions past `n_seq_max` queue FIFO in the model's `pending`
+list - observable via `erllama:pending_len/1`.
+
+Long prompts are sliced by `prefill_chunk_size` (default
+`max(64, n_batch div 4)`) so a single heavy prompt cannot
+monopolise the batch. See [caching](caching.md) for warm-prefix
+behaviour across concurrent workers.
+
+## 16. Lock-free observability for routers
+
+A cluster router that bin-packs requests onto the least-loaded node
+should not serialise behind the work it is probing. These accessors
+read a public ETS row, never cross the model gen_statem:
+
+```erlang
+1> erllama:phase(<<"chat">>).
+{ok, generating}
+2> erllama:pending_len(<<"chat">>).
+{ok, 3}
+3> erllama:queue_depth(<<"chat">>).
+{ok, 1}
+4> erllama:last_cache_hit(<<"chat">>).
+{ok, #{kind => partial, prefix_len => 1024}}
+5> erllama:queue_depth().
+%% global: total admitted streaming stream/3 rows across all loaded models.
+4
+```
+
+`phase/1` returns `idle | prefilling | generating` and falls back to
+`idle` for unknown ids. `last_cache_hit/1` returns `undefined` if
+the model has not admitted any request yet. All four are O(1) ETS
+reads and safe to call from a hot path or via `erpc` from another
+node.
+
+## 17. Per-request cache delta (`cache_creation_input_tokens` / `cache_read_input_tokens`)
+
+Every result and `Stats` map carries `cache_delta => #{read := N,
+created := N}`. `read` counts tokens served from the warm prefix
+at admission, `created` counts tokens this request added to the
+cache beyond that prefix. Both default to `0`; together they
+populate Anthropic's `cache_read_input_tokens` and
+`cache_creation_input_tokens` accurately.
+
+```erlang
+{ok, #{cache_delta := #{read := R, created := C},
+       cache_hit_kind := Hit}} =
+    erllama:complete(ModelId, Prompt, #{response_tokens => 64}),
+io:format("hit=~p read=~p created=~p~n", [Hit, R, C]).
+```
+
+What each combination tells you:
+
+| `cache_hit_kind` | `read`         | `created`        |
+| ---------------- | -------------- | ---------------- |
+| `cold`           | `0`            | `prompt + generated` |
+| `partial`        | warm prefix    | `committed - warm prefix` |
+| `exact`          | full prompt    | `generated` |
+| any, save below `min_tokens` | warm prefix | `0` (no save fired) |
+
+Streaming consumers read the same map from the final
+`{erllama, Ref, {done, Stats}}` message; `prefill_only/2` exposes it
+on its result map too.
+
+## 18. Inspecting cache state
+
+```erlang
+%% Hit/miss/save counters and per-path latency totals.
+Counters = erllama_cache:get_counters(),
+io:format("~p~n", [Counters]).
+
+%% Tiers, row count and bytes per tier backend.
+#{tiers := Tiers, entries := N, bytes := Bytes} = erllama_cache:info(),
+
+%% Free at least 256 MiB, oldest LRU first, RAM tiers only.
+erllama_cache:evict_bytes(256 * 1024 * 1024, [ram, ram_file]).
+
+%% Synchronous full eviction pass.
+erllama_cache:gc().
+```
+
+## 19. Memory-pressure-driven eviction (in `sys.config`)
+
+```erlang
+{erllama, [
+  {scheduler, #{
+    enabled         => true,
+    pressure_source => system,        %% memsup-backed, portable
+    interval_ms     => 5000,
+    high_watermark  => 0.85,
+    low_watermark   => 0.75,
+    evict_tiers     => [ram, ram_file] %% disk fills to its own quota
+  }}
+]}.
+```
+
+Sources shipped: `noop`, `system`, `nvidia_smi`, `{module, M}`. Roll
+your own with `-behaviour(erllama_pressure)` and pass
+`{module, M}` as the source.
+
+## 20. Tests without a model
+
+`erllama_model_stub` lets your own test suite exercise loading,
+completion, streaming, sessions and cache tiers with no GGUF:
+
+```erlang
+%% test/my_app_llm_tests.erl
+-module(my_app_llm_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+with_model(Body) ->
+    {ok, Started} = application:ensure_all_started(erllama),
+    {ok, M} = erllama:load_model(#{backend => erllama_model_stub}),
+    try Body(M) after
+        erllama:unload(M),
+        [application:stop(A) || A <- lists:reverse(Started)]
+    end.
+
+completion_round_trip_test() ->
+    with_model(fun(M) ->
+        {ok, #{reply := Reply, finish_key := Key}} =
+            erllama:complete(M, <<"hello there">>, #{response_tokens => 4}),
+        ?assert(is_binary(Reply)),
+        ?assert(is_binary(Key))
+    end).
+
+stream_delivers_done_test() ->
+    with_model(fun(M) ->
+        {ok, Ref} = erllama:stream(M, <<"hello there">>, #{response_tokens => 3}),
+        {ok, #{finish_reason := stop, generated := [_, _, _]}} = erllama:collect(Ref, 5000)
+    end).
+```
+
+Replies are deterministic for a given prompt, so assertions on cache
+behaviour (`cache_hit_kind`, `cache_delta`) hold across runs.
+
+## 21. End-to-end against a real GGUF
+
+```bash
+LLAMA_TEST_MODEL=/path/to/tinyllama-1.1b-chat.Q4_K_M.gguf \
+    rebar3 ct --dir apps/erllama/test --suite erllama_real_model_SUITE
+```
+
+The 6-case suite covers cold prefill, warm restore, multi-turn
+parent-key resume, longest-prefix walk, eviction, and a multi-model
+concurrent run. Without the env var it skips so default
+`rebar3 ct` stays green.
+
+## 22. Microbench: cold vs. warm
+
+```bash
+bench/run.sh tiny    # TinyLlama 1.1B Q4_K_M
+bench/run.sh large   # LLaMA-3 8B Q4_K_M (needs the file)
+```
+
+`bench/run.sh` drives a `cold_vs_warm` matrix plus a 4-agent
+shared-prefix scenario; see `bench/README.md`.
+
+## 23. Fork a session and explore two branches
+
+```erlang
+{ok, M} = erllama:load_model(#{
+    model_path => Path,
+    context_opts => #{n_seq_max => 4, kv_unified => true}
+}),
+{ok, R1} = erllama:complete(M, Prompt, #{session_id => src, response_tokens => 32}),
+Transcript = <<Prompt/binary, (maps:get(reply, R1))/binary>>,
+ok = erllama:fork_session(M, src, alt),
+{ok, _} = erllama:complete(M, <<Transcript/binary, " Option A:">>, #{session_id => src}),
+{ok, _} = erllama:complete(M, <<Transcript/binary, " Option B:">>, #{session_id => alt}).
+```
+
+Both branches reuse the shared prefix from live KV; see
+[sessions](sessions.md) for capacity rules and errors.
+
+## 24. Per-token logprobs
+
+```erlang
+{ok, #{logprobs := Lps}} = erllama:complete(M, Prompt, #{
+    response_tokens => 8, temperature => 0.0, logprobs => 5
+}),
+[#{token_id := Id, logprob := Lp, top := Top} | _] = Lps.
+%% streaming: {erllama, Ref, {logprobs, Entry}} events before each token
+```
+
+## 25. Fill-in-the-middle (code infill)
+
+```erlang
+{ok, #{fim_pre := Pre, fim_suf := Suf, fim_mid := Mid}} = erllama:vocab_info(M),
+{ok, P} = erllama:tokenize(M, <<"def add(a, b):\n    ">>, #{add_special => false}),
+{ok, S} = erllama:tokenize(M, <<"\n\nprint(add(1, 2))">>, #{add_special => false}),
+{ok, Ref} = erllama:stream(M, [Pre | P] ++ [Suf | S] ++ [Mid], #{
+    response_tokens => 64, infill => true, stop_sequences => [<<"\n\n">>]
+}),
+{ok, #{reply := Middle}} = erllama:collect(Ref, 30000).
+```
+
+Skip when `fim_pre` is `undefined`; see [tokens](tokens.md).
+
+## 26. JSON-schema constrained replies
+
+```erlang
+Schema = #{type => object,
+           properties => #{answer => #{type => string}},
+           required => [answer]},
+{ok, #{message := #{content := Json}}} =
+    erllama:chat(M, Messages, #{json_schema => Schema}),
+#{<<"answer">> := Answer} = json:decode(Json).
+```
+
+The reply is grammar-constrained to the schema; decoding always
+succeeds. Not combinable with `tools`.
+
+## 27. Load progress
+
+```erlang
+Self = self(),
+spawn_link(fun() ->
+    {ok, _} = erllama:load_model(#{model_path => Path, progress_to => Self,
+                                   model_id => <<"big">>})
+end),
+(fun Loop() ->
+    receive
+        {erllama_load_progress, <<"big">>, 1.0} -> done;
+        {erllama_load_progress, <<"big">>, P} ->
+            io:format("\rloading ~.0f%", [P * 100]), Loop()
+    end
+end)().
+```
+
+## 28. Native llama.cpp logs in `logger`
+
+```erlang
+%% sys.config:
+{erllama, [{native_log_level, info}]}
+%% lines arrive under the logger domain [erllama, native]
+```
+
+See [observability](observability.md) for a domain filter recipe.
+
+## See also
+
+- [Generating text](generation.md) - the request model, streaming,
+  logprobs, stop sequences.
+- [Sessions](sessions.md) - sticky sessions, continue, fork.
+- [Tool calls](tool-calls.md) - the tool round trip, enforcement,
+  JSON schemas.
+- [Tokens and vocabulary](tokens.md) - tokenize, detokenize, FIM.
+- [Loading a model](loading.md) - every option to
+  `erllama:load_model/1,2`, with examples and pitfalls.
+- [Caching](caching.md) - tiers, save reasons, lookup paths,
+  watermarks.
+- [Observability](observability.md) - counters, requests, logs.
+- [Testing](testing.md) - the stub backend.
+- [Configuration](configuration.md) - full `sys.config` reference.
+- [Building](building.md) - platform-specific build notes.
+# Generating text
+
+How you run inference: one-shot completions, token streams, and the
+options that shape both. You need this page before any other API
+guide, because every other entry point (`chat/3`, sessions,
+embeddings) is built on the request model described here.
+
+## The request model
+
+Every generation request goes through the same pipeline inside the
+model process:
+
+1. your prompt is tokenized,
+2. the tokens are prefilled into the model's KV memory (reusing any
+   cached prefix, see [caching](caching.md)),
+3. tokens are decoded one at a time until an end-of-generation token,
+   a stop sequence, or the `response_tokens` budget.
+
+`complete/2,3` runs the whole pipeline and returns the result;
+`stream/3` returns immediately with a reference and sends you events
+as tokens decode. Both take the same option map
+(`erllama:request_opts()`).
+
+## One-shot completion
+
+```erlang
+{ok, M} = erllama:load_model(#{model_path => "/srv/models/qwen2.5-1.5b-instruct-q4_k_m.gguf"}),
+{ok, R} = erllama:complete(M, <<"The capital of France is">>, #{
+    response_tokens => 32,
+    temperature => 0.0
+}),
+#{reply := Reply, finish_reason := Why, stats := Stats} = R.
+```
+
+`R` is a `completion_result()`: `reply` (detokenized text),
+`generated` (the token ids), `finish_reason` (`stop | length |
+cancelled`), `finish_key` (a cache key you can pass
+as `parent_key` next turn), `cache_hit_kind`, `cache_delta`, and
+`stats`.
+
+## Streaming
+
+```erlang
+{ok, Ref} = erllama:stream(M, Tokens, #{response_tokens => 200, temperature => 0.7}),
+loop(Ref).
+
+loop(Ref) ->
+    receive
+        {erllama, Ref, {token, Bin}}   -> io:put_chars(Bin), loop(Ref);
+        {erllama, Ref, {done, Stats}}  -> {ok, Stats};
+        {erllama, Ref, {error, Reason}} -> {error, Reason}
+    end.
+```
+
+`stream/3` takes a binary prompt or a token list (from
+`erllama:tokenize/2,3`). Events arrive as `{erllama, Ref, Event}`
+tuples at the `to` pid (default: the caller):
+
+- `{token, Bin}` - a text fragment (omitted when empty)
+- `{token_id, Id}` - every generated token id, in order
+- `{logprobs, Entry}` - per-token logprobs when requested (below)
+- `{thinking, Bin}` / `{thinking_end, Sig}` - extended-thinking track
+- `{done, Stats}` - terminal success
+- `{error, Reason}` - terminal failure; no `done` follows
+
+When you do not want to write the receive loop, fold the stream:
+
+```erlang
+{ok, #{reply := Reply, stats := Stats}} = erllama:collect(Ref, 30000).
+```
+
+Cancel an in-flight stream with `erllama:cancel(Ref)`; you still
+receive `{done, Stats}` with `finish_reason => cancelled`.
+
+## Sampling options
+
+With no sampling options the decode is greedy and deterministic. Set
+`temperature > 0` to sample, then shape the distribution with the
+other knobs:
+
+```erlang
+#{temperature => 0.8, top_p => 0.95, min_p => 0.05, seed => 42}
+```
+
+The full knob set mirrors llama.cpp: `top_k`, `typical_p`,
+`top_n_sigma`, XTC, dynamic temperature, DRY, mirostat, penalties,
+`logit_bias`, `ignore_eos`, and more. See the
+[sampling reference](configuration.md#sampling-reference) for every
+key, its default, and the chain order. A GBNF `grammar` constrains
+every sampled token; see [tool calls](tool-calls.md) for the
+grammar-enforced chat paths.
+
+## Stop sequences
+
+```erlang
+{ok, R} = erllama:complete(M, Prompt, #{
+    stop_sequences => [<<"\nUser:">>, <<"###">>]
+}),
+case R of
+    #{stop_sequence := Matched} -> ...;   %% key present only on a match
+    _ -> ...
+end.
+```
+
+The first occurrence of any entry halts generation; the match is
+trimmed from `reply`. In streaming mode erllama holds back the last
+few bytes of output so a stop string spanning two tokens is still
+caught before you see it.
+
+## Logprobs
+
+Ask for per-token probabilities with `logprobs => N` (1..32):
+
+```erlang
+{ok, #{logprobs := Lps}} = erllama:complete(M, Prompt, #{
+    response_tokens => 8, temperature => 0.0, logprobs => 5
+}).
+%% Lps = [#{token_id := Id, logprob := Lp, top := [{AltId, AltLp}, ...]}, ...]
+```
+
+Each entry carries the sampled token's log probability plus the
+model's top-N alternatives, descending. The values are full-vocab
+log-softmax over the raw model distribution, before any sampler
+stage (OpenAI semantics), so under greedy decoding the sampled token
+always equals the top-1 entry. Streaming callers get the same maps
+as `{logprobs, Entry}` events, each preceding its token's
+`{token, _}` / `{token_id, _}` events; `collect/2` reassembles them
+into the `logprobs` result key. Cost: one O(n_vocab) pass per token,
+only when requested.
+
+## Extended thinking
+
+Models with a thinking phase (configured via `thinking_markers` at
+load, see [loading](loading.md)) can route it to a separate track:
+
+```erlang
+{ok, Ref} = erllama:stream(M, Tokens, #{
+    thinking => enabled,
+    thinking_budget_tokens => 256
+}),
+%% {thinking, Bin} fragments, then {thinking_end, Signature},
+%% then the normal {token, _} answer stream.
+```
+
+Thinking tokens do not land in `reply` or in the cache keys.
+`chat/3` has its own template-level controls (`enable_thinking`,
+`reasoning_format`); see [tool calls](tool-calls.md).
+
+## Speculative decoding
+
+Speed up generation without changing its output. The `speculative`
+option enables draft-model-free ngram speculation: a per-model hash
+table over previously seen tokens drafts likely continuations, one
+batched decode verifies the whole draft against the model, and the
+accepted prefix commits in a single tick. Rejected tokens are rolled
+back, so the output is byte-identical to non-speculative decoding,
+including seeded sampling at any temperature.
+
+```erlang
+{ok, R} = erllama:complete(M, Prompt, #{
+    response_tokens => 256,
+    speculative => true
+}),
+#{drafted := D, accepted := A} = maps:get(speculative, R).
+```
+
+It works on `stream/3`, `complete/3` and `continue/3`. It helps most
+when the continuation repeats material the model has already seen:
+agent loops re-sending transcripts, quoting or editing code,
+structured output with recurring keys. The ngram table persists
+across requests on the same model, so a re-sent transcript drafts
+immediately on the next turn.
+
+Tune it with a map instead of `true`:
+
+```erlang
+speculative => #{n_match => 24, n_max => 64, n_min => 48}
+```
+
+`n_match` is the window hashed for lookup, `n_max` caps the draft
+length, and drafts shorter than `n_min` are discarded (defaults are
+llama.cpp's). See [configuration](configuration.md#speculation) for
+when the option is silently ignored.
+
+### Drafting with an MTP head (experimental)
+
+Some models ship a multi-token-prediction (MTP) head, often as a
+separate GGUF (GLM-5.3-Flash's `mtp-*.gguf`). You load it next to the
+model as `draft_model`; with `speculative => #{type => mtp}` the head
+guesses the next tokens and the model checks them, with the token it
+just chose, in one batch.
+
+```erlang
+{ok, M} = erllama:load_model(<<"glm">>, #{
+    model_path => "GLM-5.3-Flash-Q4_K-00001-of-00002.gguf",
+    draft_model => "mtp-GLM-5.3-Flash-Q8_0.gguf",
+    context_opts => #{n_ctx => 4096, n_rs_seq => 2}
+}),
+{ok, R} = erllama:complete(M, Prompt, #{
+    response_tokens => 256,
+    temperature => 0.0,
+    speculative => #{type => mtp, n_max => 2}
+}).
+```
+
+- Greedy requests only: the guesses are checked against the most
+  likely token. Other requests decode without drafts.
+- A recurrent or hybrid model needs `n_rs_seq` of at least `n_max`, so
+  rejected guesses can be taken back.
+- The output follows the model's greedy choices, but the check runs
+  several tokens in one batch, whose arithmetic differs slightly from a
+  one-token step: where the two best tokens are almost tied, the text
+  can differ from decoding without drafts.
+- It also works on a model split over several machines (see the
+  tensor-parallel page): the head runs on the first rank's GPU.
+
+For a two-model setup, the manual building blocks remain:
+
+```erlang
+{ok, Draft} = erllama:draft_tokens(SmallModel, PrefixTokens, #{max => 8}),
+{ok, #{accepted := N, next := Next}} = erllama:verify(BigModel, PrefixTokens, Draft, 8).
+```
+
+`verify/4` runs one batched forward pass over the candidates,
+accepts the longest prefix the verifier agrees with, and returns its
+own next token (`eos` when the verifier would stop). The verifier's
+KV state is restored before returning, so you can loop:
+append the accepted tokens plus `Next`, draft again.
+
+## Notes
+
+- `response_tokens` defaults to a small budget; set it explicitly.
+- Requests admit concurrently up to `context_opts.n_seq_max`
+  sequences; beyond that they queue (`on_full => block`, the
+  default) or fail fast (`on_full => error` gives
+  `{error, seq_capacity}`).
+- A wedged decode is bounded by `decode_budget_ms` (default 30 s)
+  and surfaces `{error, decode_timeout}`; the engine recovers the
+  context in place.
+- `prefill_only/2,3` runs steps 1-2 without decoding: use it to warm
+  the cache for a prefix you will complete later (see
+  [caching](caching.md)).
+
+## See also
+
+- [Sessions](sessions.md) - keep KV state alive across turns
+- [Tool calls](tool-calls.md) - chat templates, tools, JSON schemas
+- [Configuration](configuration.md) - sampling reference, budgets
+- [Examples](examples.md) - copy-paste recipes
+# Loading a model
+
+erllama serves one or more loaded models concurrently. Each loaded
+model is a supervised `gen_statem` that owns a single
+`llama_context*`, sits behind a registered name, and shares the
+process-wide KV cache with every other model.
+
+This guide walks through the load call and every option that
+matters in practice.
+
+## The minimal call
+
+```erlang
+1> {ok, _}  = application:ensure_all_started(erllama).
+2> {ok, Bin} = file:read_file("/srv/models/tinyllama-1.1b-chat.Q4_K_M.gguf").
+3> {ok, M} = erllama:load_model(#{
+       model_path  => "/srv/models/tinyllama-1.1b-chat.Q4_K_M.gguf",
+       fingerprint => crypto:hash(sha256, Bin)
+   }).
+{ok, <<"erllama_model_2375">>}
+```
+
+That is enough to run a completion. erllama fills in the cache
+parameters from the application defaults; with no `tier`/`tier_srv`
+override the model writes to the RAM tier (the only one started by
+default).
+
+`M` is a binary model id. Use it for every subsequent call:
+`erllama:complete(M, ...)`, `erllama:unload(M)`, etc. Pick the id
+yourself with `model_id => <<"chat">>` in the map or with
+`load_model/2`.
+
+The config is validated before the model process starts:
+
+```erlang
+4> erllama:load_model(#{}).
+{error, {missing_config, model_path}}
+5> erllama:load_model(#{model_path => "/no/such.gguf"}).
+{error, {invalid_config, model_path, "/no/such.gguf"}}
+6> erllama:load_model(#{model_path => Path, context_opts => #{n_ctxx => 1}}).
+{error, {unknown_option, {context_opts, n_ctxx}}}
+```
+
+## The full option map
+
+```erlang
+#{
+  model_id          => <<"chat">>,
+  backend           => erllama_model_llama,
+  model_path        => "/srv/models/llama-3.1-8b-instruct.Q4_K_M.gguf",
+  model_opts        => #{n_gpu_layers => 99, use_mmap => true},
+  context_opts      => #{n_ctx => 8192, n_batch => 4096, n_threads => 8},
+  fingerprint       => Fp,
+  fingerprint_mode  => safe,
+  quant_type        => q4_k_m,
+  quant_bits        => 4,
+  ctx_params_hash   => HashOfCtxParams,
+  context_size      => 8192,
+  tier_srv          => my_disk,
+  tier              => disk,
+  policy            => #{ ... },
+  thinking_markers  => #{start => <<"<think>">>, 'end' => <<"</think>">>}
+}
+```
+
+### `backend`
+
+Module implementing the `erllama_model_backend` behaviour. Two
+shipped today:
+
+- `erllama_model_llama` (default): the llama.cpp backend.
+- `erllama_model_stub`: a deterministic backend with no NIF and no
+  GGUF, for testing your own code against the API. It needs no
+  `model_path`.
+
+### `model_path`
+
+Absolute path to a GGUF file. The model layer hands it to llama.cpp
+verbatim; relative paths work too but are resolved against the BEAM's
+current working directory, which is rarely what you want under a
+release.
+
+### `model_opts`
+
+Pass-through to `llama_model_default_params()`. The fields that
+matter day-to-day:
+
+| Key | Default | Notes |
+|---|---|---|
+| `n_gpu_layers` | 0 | Number of transformer layers offloaded to GPU. Set high enough to cover the model on Metal/CUDA boxes. 99 effectively means "all". |
+| `split_mode` | `layer` | Multi-GPU split policy. `none` keeps the model on `main_gpu`, `layer` slices by layer range, `row` slices each tensor row-wise (deprecated upstream), `tensor` splits individual tensors (experimental upstream; needs flash attention and `f16`/`bf16`/`f32` KV types, llama.cpp rejects the context otherwise). A bad atom raises `badarg`. |
+| `main_gpu` | 0 | GPU index when `split_mode = none`, or the device that holds non-split tensors otherwise. |
+| `tensor_split` | `[]` | Per-device proportions when splitting. Up to 16 floats (the vendored llama.cpp's `llama_max_devices()`); shorter lists zero-fill. |
+| `load_mode` | `auto` | How weights are brought in: `auto` (llama.cpp picks), `none` (read into RAM), `mmap`, `mlock`, `mmap_mlock`, `direct_io`. |
+| `use_mmap` | true | Sugar for `load_mode`: with `use_mlock` they map onto `mmap`, `mlock`, `mmap_mlock` or `none`. Ignored when `load_mode` is set. |
+| `use_mlock` | false | `mlock(2)` the model pages so they are never paged out; see `use_mmap`. |
+| `vocab_only` | false | Open the file but skip weight loading. Tokenizer-only mode. |
+| `devices` | all | Explicit offload devices: a list of device-name binaries from `erllama:list_devices/0` (`[<<"MTL0">>]`, `[<<"CUDA0">>, <<"CUDA1">>]`), or `none` for zero offload. Unknown names return `{error, {unknown_device, Name}}`; the CPU device is rejected (use `none`). |
+| `cpu_moe` | off | MoE expert tensors to CPU: `true` keeps all expert FFN tensors in host memory (frees most of the VRAM a MoE model needs), `N` moves only the first N blocks. No-op on dense models. |
+| `tensor_buft_overrides` | [] | `[{RegexBin, cpu \| DeviceNameBin}]`: place tensors whose names match the regex on the CPU buffer or a named device's buffer. First match wins; up to 4096 entries. `cpu_moe` is sugar over this. |
+| `fit` | off | Auto-fit: `true` or `#{margin_mib => M \| [M0, M1, ...], n_ctx => auto, min_ctx => N}`. See below. |
+
+### Devices, MoE offload and auto-fit
+
+Discover what the machine has before choosing:
+
+```erlang
+{ok, Devs} = erllama:list_devices(),
+[#{name := <<"MTL0">>, type := gpu, free_b := Free} | _] =
+    [D || D <- Devs, maps:get(type, D) =/= cpu].
+```
+
+Each entry carries `name`, `description`, `type`
+(`cpu | gpu | igpu | accel | meta`), `free_b` / `total_b`,
+`device_id` (PCI id, `undefined` when the backend reports none) and
+a `caps` map. The `name` binaries are what `devices` and
+`tensor_buft_overrides` accept.
+
+Pin a model to specific devices, or run a MoE model with its expert
+tensors in host memory:
+
+```erlang
+{ok, M} = erllama:load_model(<<"big-moe">>, #{
+    model_path => Path,
+    model_opts => #{devices => [<<"CUDA0">>], cpu_moe => true}
+}).
+```
+
+With the experts in host memory, `moe_cache_size` in `context_opts`
+keeps the recently used ones in a device buffer of that many bytes,
+split across devices like the layers. `moe_cache_cpu_share` (0.0 to
+1.0, default 0) computes that share of the cache misses on the CPU
+instead of uploading the experts. Both are experimental in llama.cpp.
+The cache needs a MoE model, a GPU backend and room for the experts
+of one token; otherwise the load fails with `{error, context_failed}`.
+
+```erlang
+{ok, M} = erllama:load_model(<<"big-moe">>, #{
+    model_path => Path,
+    model_opts => #{devices => [<<"MTL0">>], cpu_moe => true},
+    context_opts => #{moe_cache_size => 8 * 1024 * 1024 * 1024}
+}).
+```
+
+`fit => true` measures the model against the free memory on each
+device (leaving a 1 GiB margin by default, `margin_mib` to change
+it) and picks `n_gpu_layers`, the multi-GPU `tensor_split`, and
+partial-layer overrides automatically. It only touches parameters
+you left at their defaults, so it is rejected up front when combined
+with `n_gpu_layers`, `tensor_split`, `cpu_moe`,
+`tensor_buft_overrides`, `vocab_only`, or `split_mode` `tensor` /
+`row`. With `n_ctx => auto` the fit also chooses the context size
+(never below `min_ctx`, default 4096) instead of measuring against
+`context_opts.n_ctx`. The chosen values are reported on
+`erllama:model_info/1` under `fit`:
+
+```erlang
+{ok, M2} = erllama:load_model(<<"fitted">>, #{
+    model_path => Path,
+    model_opts => #{fit => #{margin_mib => 2048}}
+}),
+#{fit := #{fit := ok, n_gpu_layers := NGL}} = erllama:model_info(M2).
+```
+
+A fit that finds no fitting allocation reports `fit => failed` and
+the load proceeds with llama.cpp's defaults (upstream behavior).
+Note `cpu_moe` and manual overrides make `vram_estimate_b`
+(`model_info/1`) overstate: the estimate is layer-based and does not
+subtract tensors moved to host memory.
+
+### `context_opts`
+
+Pass-through to `llama_context_default_params()`.
+
+| Key | Default | Notes |
+|---|---|---|
+| `n_ctx` | 2048 | Maximum context length the model will accept. Caching is keyed on this. Setting it higher than the model trained on will silently degrade quality past the training horizon. |
+| `n_batch` | 512 | Maximum tokens fed to a single `llama_decode` call. Bigger values prefill faster but use more VRAM/RAM. 4096 is a sane upper bound for 8B-class models on a 24 GB GPU. |
+| `n_ubatch` | n_batch | Micro-batch size. Usually leave equal to `n_batch`. |
+| `n_seq_max` | 1 | Maximum concurrent sequences. The default keeps single-tenant behaviour bit-for-bit; set `> 1` to opt into the multi-tenant scheduler so up to N requests prefill and decode concurrently through one `llama_decode` per tick. Capped at 256. |
+| `n_rs_seq` | 0 (1 on recurrent/hybrid) | Recurrent-state rollback snapshots per sequence; only meaningful on recurrent / hybrid models (see Model families below). erllama defaults it to 1 for those families so warm cache hits work where the arch supports rollback; llama.cpp clamps it to 0 elsewhere. |
+| `n_threads` | hw_concurrency | CPU threads for prompt eval. |
+| `n_threads_batch` | n_threads | CPU threads for batch eval. |
+| `flash_attn` | `auto` | `true` enables, `false` disables, `auto` lets llama.cpp decide based on the build and model. |
+| `type_k` | `f16` | KV cache element type for keys. One of `f16`, `f32`, `bf16`, `q4_0`, `q5_0`, `q5_1`, `q8_0`. Quantised KV trades a bit of quality for roughly 2x cache footprint reduction. |
+| `type_v` | `f16` | KV cache element type for values. Same atom set as `type_k`. |
+| `kv_unified` | false | Share one KV buffer across sequences. erllama sets it for `n_seq_max > 1` so every sequence can use the full context. |
+| `embeddings` | false | Enable embedding output; required for `embed/2` and `embed_batch/2`. |
+| `offload_kqv` | true | Keep the KV cache on the GPU when layers are offloaded. |
+| `decode_budget_ms` | 30000 | Bound on one `llama_decode` call; a stalled decode fails the request with `decode_timeout` instead of hanging the model. |
+
+### `fingerprint`
+
+A 32-byte value that identifies the model file. Every cache key
+includes it, so a hit is bound to the GGUF that produced it; if you
+replace the model on disk, old cache rows are no longer addressable
+and age out through eviction.
+
+You normally leave it out: erllama derives it from the file at load
+time, as set by `fingerprint_mode`. Pass it yourself when you already
+know the file's hash, for example from your model registry:
+
+```erlang
+{ok, Bin} = file:read_file(Path),
+Fp = crypto:hash(sha256, Bin).   %% the same value `safe` derives
+```
+
+### `fingerprint_mode`
+
+How the fingerprint is derived when you don't pass `fingerprint`:
+
+- `gguf_chunked` (default): SHA-256 of the file size, the first
+  64 MiB (GGUF header, metadata, start of the weights) and the last
+  4 MiB. Takes a few tens of milliseconds whatever the file size.
+- `safe`: SHA-256 of the whole file, about half a second per GB.
+  Equal to `crypto:hash(sha256, FileBytes)`.
+- `fast_unsafe`: SHA-256 of the absolute path, size and modification
+  time. No read at all; a file replaced in place with the same size
+  and time keeps its fingerprint.
+
+When you pass `fingerprint`, the mode is only recorded in each cache
+file.
+
+### `quant_type` and `quant_bits`
+
+Identifies the quantisation byte-for-byte. Two models with the same
+weights but different quant schemes have different cache rows.
+
+You can leave both out with the llama.cpp backend: they are read from
+the model file (`q4_k_m` and 4 for a Q4_K_M GGUF, for example) and
+reported by `erllama:model_info/1`. A `quant_type` you pass wins over
+the detected one.
+
+### `ctx_params_hash`
+
+A SHA-256 over the parts of `context_opts` that change KV layout -
+typically `(n_ctx, n_batch)`. erllama treats two contexts with
+different params as different cache namespaces.
+
+```erlang
+CtxHash = crypto:hash(sha256, term_to_binary({Nctx, Nbatch})).
+```
+
+With the llama.cpp backend you don't need to cover the KV layout
+yourself: the llama.cpp build and the `type_k`, `type_v`,
+`flash_attn`, `n_seq_max` and `kv_unified` context options are mixed
+into your hash. `erllama_model:cache_key_meta/1` returns the value
+actually used in cache keys.
+
+### `context_size`
+
+Plain integer copy of `n_ctx`. The cache uses it for bounds checks.
+
+### `tier_srv` and `tier`
+
+Where saves go. The RAM tier (`erllama_cache_ram`, `tier => ram`) is
+always on and is the default. For `ram_file` or `disk`, add a tier and
+reference it by name:
+
+```erlang
+ok = erllama_cache:add_tier(#{name => my_disk, backend => disk,
+                              root => "/var/lib/erllama/kvc"}),
+{ok, M} = erllama:load_model(Config#{tier_srv => my_disk, tier => disk}).
+```
+
+Tiers can also be declared once in the application environment
+(`tiers`, see the [configuration guide](configuration.md)) so they
+start with the application. `load_model` checks that `tier_srv` is
+running and that `tier` matches its backend, so a mismatch fails at
+load time (`{error, {invalid_config, tier, disk}}`), not at the first
+save.
+
+For production deployments use the disk tier: it survives restarts
+and is the cheapest place to keep warm state.
+
+### `policy`
+
+Optional per-model overrides of the cache save-policy gates. Any
+keys you omit fall back to the application defaults declared in
+`erllama.app.src` (`min_tokens`, `cold_min_tokens`,
+`cold_max_tokens`, `continued_interval`, `boundary_trim_tokens`,
+`boundary_align_tokens`, `session_resume_wait_ms`). See the
+[caching guide](caching.md) for what each gate means. Pass an empty
+map (or omit the key entirely) to use the defaults.
+
+### `thinking_markers`
+
+`#{start => binary(), 'end' => binary()}`: the byte markers that open
+and close an extended-thinking block for models that emit one (for
+example `<think>` / `</think>`). With markers set and `thinking =>
+enabled` on the request, the text between them arrives as
+`{thinking, Bin}` stream events instead of `{token, Bin}`.
+
+### `chat_template`
+
+Jinja source (binary) used by `chat/3` and `chat_apply/3` instead of the
+template stored in the GGUF. Use it for files that ship an outdated
+template; llama.cpp keeps corrected ones under `models/templates/` in its
+repository.
+
+```erlang
+{ok, Tmpl} = file:read_file("Qwen-Qwen2.5-7B-Instruct.jinja"),
+{ok, M} = erllama:load_model(#{model_path => Path, chat_template => Tmpl}).
+```
+
+### `mmproj_path` and `mmproj_opts`
+
+Multimodal projector GGUF for vision / audio input (libmtmd). The
+projector is the companion `mmproj-*.gguf` shipped alongside
+vision/audio models; with it loaded, chat messages accept image and
+audio content parts and `stream/complete` accept the `media` option.
+`mmproj_opts` tunes it: `use_gpu` (default true), `n_threads`,
+`image_min_tokens`, `image_max_tokens`. `model_info/1` reports the
+modalities under `mmproj`. See [multimodal](multimodal.md).
+
+### `model_id`
+
+Explicit id for `load_model/1`; the same as calling `load_model/2`.
+Loading an id that is in use returns `{error, already_loaded}`.
+
+## Model families
+
+`load_model` probes the GGUF once and reports what it found through
+`model_info/1`: `arch` (the `general.architecture` string),
+`n_ctx_train`, `n_params`, `n_embd`, `n_layer`, `n_swa`, `recurrent`
+and `hybrid`. Use it when you need to know what kind of model you are
+serving:
+
+```erlang
+{ok, Info} = erllama:model_info(M),
+#{arch := Arch, recurrent := Recurrent} = Info.
+```
+
+What the family means for erllama:
+
+- **Dense attention** (llama, qwen2, gemma, ...): every feature works
+  as documented, including all warm-cache paths. Models with
+  sliding-window attention layers (`n_swa > 0`, e.g. Gemma 3) behave
+  the same.
+- **Recurrent and hybrid** (mamba, rwkv, jamba, granite-hybrid,
+  qwen3-next, lfm2, ...): part or all of the context lives in a
+  compressed recurrent state instead of per-token KV cells, and that
+  state cannot be partially rewound on most archs. Cache saves,
+  restores and suffix prefills all work; the one operation that can
+  fail is the exact-hit primer (dropping the last restored token to
+  regenerate logits). Where the arch supports recurrent-state
+  rollback, `n_rs_seq => 1` (the erllama default for these families)
+  makes it succeed; elsewhere the engine falls back to a cold prefill
+  and bumps the `restore_failed` counter, so results stay correct at
+  the cost of the one reuse. Partial hits (extended prompts, the
+  common agent case) stay warm on every family.
+- **Encoder-decoder and diffusion** (T5, diffusion LMs): rejected at
+  load with `{error, {unsupported_model, encoder_decoder | diffusion}}`;
+  they need inference modes the engine does not drive.
+
+## Load progress
+
+Loading blocks for the duration of the GGUF read. Pass a pid to get
+progress while it runs:
+
+```erlang
+{ok, M} = erllama:load_model(#{model_path => Path, progress_to => self()}),
+%% receives {erllama_load_progress, ModelId, Progress} messages:
+%% floats in [0.0, 1.0], non-decreasing, throttled to whole-percent
+%% steps, ending with exactly 1.0.
+```
+
+The stub backend sends no progress messages.
+
+## Forking a session
+
+`erllama:fork_session(Model, SrcSessionId, NewSessionId)` duplicates a
+sticky session's live KV cells into a fresh sequence, so two
+continuations can explore different branches without re-prefilling
+the shared prefix:
+
+```erlang
+{ok, _} = erllama:complete(M, Prompt, #{session_id => a}),
+ok = erllama:fork_session(M, a, b),
+{ok, _} = erllama:complete(M, <<Transcript/binary, " option one">>, #{session_id => a}),
+{ok, _} = erllama:complete(M, <<Transcript/binary, " option two">>, #{session_id => b}).
+```
+
+Notes:
+
+- The context needs free sequences (`context_opts.n_seq_max > 1`);
+  with `kv_unified => true` the copy is metadata-only (the branches
+  share cells until they diverge).
+- The copy carries no logits, so the forked session's first request
+  must extend the stored transcript (any normal continuation does).
+- Works on every model family; on recurrent models it copies the
+  compressed state tail.
+- Never queues: with no free sequence (after reclaiming the
+  least-recently-used idle pin, never the source) the reply is
+  `{error, seq_capacity}`.
+
+## Loading multiple models
+
+`load_model/2` takes an explicit binary id and is idempotent against
+`{already_started, _}`: calling it twice with the same id returns
+`{error, already_loaded}` the second time. To run two distinct models
+concurrently:
+
+```erlang
+{ok, _} = erllama:load_model(<<"tiny">>, TinyConfig).
+{ok, _} = erllama:load_model(<<"big">>,  BigConfig).
+{ok, #{reply := R}}  = erllama:complete(<<"tiny">>, <<"hello">>).
+{ok, #{reply := R2}} = erllama:complete(<<"big">>,  <<"hello">>).
+```
+
+Both share one `erllama_cache` instance - cache rows are scoped by
+fingerprint, so they never collide.
+
+## Unloading
+
+```erlang
+ok = erllama:unload(M).
+```
+
+Saves the live context of every in-flight request (a `shutdown`
+save, capped by `evict_save_timeout_ms`), then stops the model and
+frees its context; those requests fail. Completed turns are already
+saved by their `finish` saves. Stopping the erllama application does
+the same for every loaded model.
+
+## Common pitfalls
+
+- **Passing the same fingerprint for two models.** The fingerprint is
+  the cache namespace, so two models given the same value share cache
+  rows. Leave it out and erllama derives a distinct one per file.
+- **Changing the KV layout.** The cache key covers `ctx_params_hash`
+  plus the context options that change the KV layout (`type_k`,
+  `type_v`, `flash_attn`, `n_seq_max`, `kv_unified`). Change one of
+  those and every cached prefix starts cold once. `n_ctx` alone does
+  not change the key: a saved prefix restores into a larger context.
+# Middleware
+
+erllama wraps every public API call in a middleware chain, the same
+way hackney wraps `hackney:request/1..5`. A middleware is a plain fun
+`fun(Request, Next) -> Response` that can observe, rewrite,
+short-circuit or wrap a call. There is no behaviour, no registry and
+no dependency: metrics, logging, tracing and caching are recipes you
+write against this one hook. Use it when you need to know what
+erllama is doing, or to change it, without touching your call sites.
+
+```erlang
+-type request() :: #{op := atom(), model := erllama:model() | undefined, args := map()}.
+-type next() :: fun((request()) -> term()).
+-type middleware() :: fun((request(), next()) -> term()).
+```
+
+## Chain order
+
+Outermost first. `[A, B, C]` means A wraps B wraps C: the request
+flows `A -> B -> C -> erllama` and the response unwinds
+`erllama -> C -> B -> A`.
+
+## Install a chain
+
+Global, applied to every call:
+
+```erlang
+application:set_env(erllama, middleware, [Log, Metrics]).
+```
+
+Per call, which replaces the global chain for that call:
+
+```erlang
+erllama:complete(Model, Prompt, #{middleware => [Log]}).
+```
+
+Per-call chains are accepted by every function that takes an option
+map: `complete/3`, `prefill_only/3`, `stream/3`, `continue/3`,
+`chat/3`, `chat_apply/3`. The other wrapped calls (`load_model`,
+`unload`, `tokenize`, `detokenize`, `embed`, `embed_batch`,
+`chat_parse`) only see the global chain.
+
+## What a middleware sees
+
+| op | `args` |
+|---|---|
+| `load_model` | `#{config := map()}`; `model` is the id |
+| `unload` | `#{}` |
+| `complete` | `#{prompt := binary(), opts := map()}` |
+| `prefill_only` | `#{tokens := [token_id()], opts := map()}` |
+| `stream` | `#{prompt := binary() \| [token_id()], opts := map()}` |
+| `continue` | `#{tokens := [token_id()], opts := map()}` |
+| `chat` | `#{messages := [map()], opts := map()}` |
+| `chat_apply` | `#{messages := [map()], opts := map()}` |
+| `chat_parse` | `#{params := term(), input := binary(), partial := boolean()}` |
+| `embed`, `embed_batch` | `#{input := term()}` |
+| `tokenize` | `#{text := binary(), opts := map()}` |
+| `detokenize` | `#{tokens := [token_id()]}` |
+
+`opts` is the validated option map without the `middleware` key. The
+response is whatever the function returns.
+
+Validation runs before the chain: a bad option map is rejected without
+calling any middleware.
+
+Streaming calls (`stream`, `continue`) return `{ok, Ref}` to the chain;
+the tokens arrive later at the `to` process. To time a whole streamed
+request, hand erllama a proxy process as `to` and forward the events
+from there (see the last recipe).
+
+If a middleware raises, the exception propagates to the caller. erllama
+does not wrap user code in `try`/`catch`.
+
+## Recipes
+
+### Log every call
+
+```erlang
+Log = fun(#{op := Op, model := Model} = Req, Next) ->
+    T0 = erlang:monotonic_time(millisecond),
+    Resp = Next(Req),
+    Outcome = case Resp of
+        {ok, _} -> ok;
+        {ok, _, _} -> ok;
+        ok -> ok;
+        {error, Reason} -> {error, Reason}
+    end,
+    logger:info("erllama ~p ~p -> ~p (~p ms)",
+                [Op, Model, Outcome, erlang:monotonic_time(millisecond) - T0]),
+    Resp
+end,
+application:set_env(erllama, middleware, [Log]).
+```
+
+### Prometheus
+
+```erlang
+Prom = fun(#{op := Op} = Req, Next) ->
+    T0 = erlang:monotonic_time(),
+    prometheus_gauge:inc(erllama_calls_active, [Op]),
+    Resp = Next(Req),
+    prometheus_gauge:dec(erllama_calls_active, [Op]),
+    prometheus_counter:inc(erllama_calls_total, [Op]),
+    Dt = erlang:convert_time_unit(erlang:monotonic_time() - T0, native, microsecond) / 1_000_000,
+    prometheus_histogram:observe(erllama_call_duration_seconds, [Op], Dt),
+    Resp
+end.
+```
+
+Declare the metrics at startup as usual; the middleware only emits.
+The per-request timing of generation (`prefill_ms`, `generation_ms`,
+`completion_tokens`, `cache_delta`) is in the `stats` map of every
+`complete/3`, `collect/2` and `chat/3` result; cache-wide counters are
+`erllama_cache:get_counters/0`, sampled from your collector at whatever
+cadence you want.
+
+### telemetry
+
+```erlang
+Tel = fun(#{op := Op, model := Model} = Req, Next) ->
+    T0 = erlang:monotonic_time(),
+    Meta = #{op => Op, model => Model},
+    telemetry:execute([erllama, call, start], #{system_time => erlang:system_time()}, Meta),
+    try
+        Resp = Next(Req),
+        telemetry:execute([erllama, call, stop],
+                          #{duration => erlang:monotonic_time() - T0},
+                          Meta#{result => Resp}),
+        Resp
+    catch Class:Reason:Stack ->
+        telemetry:execute([erllama, call, exception],
+                          #{duration => erlang:monotonic_time() - T0},
+                          Meta#{kind => Class, reason => Reason, stacktrace => Stack}),
+        erlang:raise(Class, Reason, Stack)
+    end
+end.
+```
+
+### Rewrite a request
+
+```erlang
+CapTokens = fun(#{op := complete, args := #{opts := O} = A} = Req, Next) ->
+                    Next(Req#{args := A#{opts := O#{response_tokens => min(256, maps:get(response_tokens, O, 64))}}});
+               (Req, Next) ->
+                    Next(Req)
+            end.
+```
+
+### Short-circuit
+
+A middleware that does not call `Next` answers on its own and the
+model is never called:
+
+```erlang
+PromptCache = fun(#{op := chat_apply, args := Args} = Req, Next) ->
+                      Key = erlang:phash2(Args),
+                      case ets:lookup(prompt_cache, Key) of
+                          [{_, Resp}] -> Resp;
+                          [] -> Resp = Next(Req), ets:insert(prompt_cache, {Key, Resp}), Resp
+                      end;
+                 (Req, Next) ->
+                      Next(Req)
+              end.
+```
+
+(`chat_apply` results carry a parser handle that is only valid for one
+request; cache the `prompt` field, not the whole map, if you do this
+for real.)
+
+### Time a streamed request end to end
+
+```erlang
+Timed = fun(#{op := stream, args := #{opts := O} = A} = Req, Next) ->
+    Caller = maps:get(to, O, self()),
+    T0 = erlang:monotonic_time(millisecond),
+    Proxy = spawn(fun() -> forward(Caller, T0) end),
+    Next(Req#{args := A#{opts := O#{to => Proxy}}})
+end.
+
+forward(Caller, T0) ->
+    receive
+        {erllama, Ref, {done, Stats}} = Msg ->
+            logger:info("stream ~p done in ~p ms", [Ref, erlang:monotonic_time(millisecond) - T0]),
+            Caller ! Msg;
+        {erllama, _, {error, _}} = Msg ->
+            Caller ! Msg;
+        Msg ->
+            Caller ! Msg,
+            forward(Caller, T0)
+    end.
+```
+# Vision and audio input
+
+Sending images and audio to multimodal models through the mmproj
+projector (libmtmd). You need this page when your model ships a
+companion `mmproj-*.gguf` and you want to ask questions about
+pictures or recordings: vision models (SmolVLM, Gemma 3 vision,
+Qwen2-VL, InternVL, ...) and audio-input models (Qwen2-Audio,
+Voxtral, Ultravox).
+
+This is media INPUT to an LLM. It is not a transcription engine: a
+dedicated Whisper-style ASR API (plain Whisper GGUFs, timestamps,
+segments) is a different runtime (whisper.cpp) and stays on the
+roadmap as its own item. An audio-capable model here can transcribe
+when you ask it to, but as chat output.
+
+## Load the projector
+
+A multimodal model is two GGUF files: the text model plus the
+projector that encodes images/audio into embeddings. Pass both:
+
+```erlang
+{ok, M} = erllama:load_model(<<"smolvlm">>, #{
+    model_path => "/srv/models/SmolVLM-256M-Instruct-Q8_0.gguf",
+    mmproj_path => "/srv/models/mmproj-SmolVLM-256M-Instruct-Q8_0.gguf"
+}).
+```
+
+`mmproj_opts => #{use_gpu, n_threads, image_min_tokens,
+image_max_tokens}` tunes the projector. Feature-detect through
+`model_info/1`:
+
+```erlang
+{ok, #{mmproj := #{vision := true, audio := false}}} = erllama:model_info(M).
+```
+
+## Chat with images or audio
+
+Message content may be a list of parts in the OpenAI shape; the
+chat template places the media at the right position:
+
+```erlang
+{ok, Jpg} = file:read_file("photo.jpg"),
+{ok, #{message := Msg}} = erllama:chat(M, [
+    #{role => user, content => [
+        #{type => text, text => <<"What is in this picture?">>},
+        #{type => image, data => Jpg}
+    ]}
+], #{response_tokens => 128}).
+```
+
+Audio parts work the same way on audio-capable projectors:
+`#{type => audio, data => WavBytes}`. Formats: images as jpg, png,
+bmp or gif; audio as wav, mp3 or flac. Decoding happens inside the
+engine; you pass the encoded file bytes.
+
+## Raw prompts
+
+`stream/3` and `complete/3` take a `media` option when you render
+the prompt yourself. Put one marker per item where its tokens
+belong (`erllama:media_marker/0` returns it):
+
+```erlang
+Prompt = <<"<|im_start|>User: <__media__>Describe this.<end_of_utterance>\nAssistant:">>,
+{ok, Ref} = erllama:stream(M, Prompt, #{
+    response_tokens => 64,
+    media => [#{type => image, data => Jpg}]
+}),
+{ok, #{reply := Reply, stats := Stats}} = erllama:collect(Ref, 60000),
+#{items := 1, n_tokens := _, n_pos := _} = maps:get(media, Stats).
+```
+
+A marker-count mismatch fails the request with
+`{error, {media_failed, _}}`; the model recovers for the next
+request. Stats report `media => #{items, n_tokens, n_pos}`
+(`n_pos` can differ from `n_tokens` on M-RoPE models such as
+Qwen2-VL).
+
+## What media requests cannot do (v1)
+
+- **No KV-cache reuse.** Media requests bypass cache lookup and
+  saves entirely: two different images render byte-identical
+  prompts, so reuse would need media-aware keys (a follow-up).
+  Every media request prefills cold.
+- **No sessions.** `session_id`, `parent_key`, `expect_committed`,
+  `speculative` and `prefix_checkpoint_len` are rejected with
+  `{error, {unsupported_with_media, Key}}`; `continue/3` rejects
+  media outright.
+- **Sole-request prefill.** The media evaluation cannot co-batch:
+  while other requests are active on the model, a media request
+  waits its turn (generation afterwards co-batches normally).
+- **No video, webp, or TTS.** Video/webp need an ffmpeg subprocess
+  (disabled in the NIF build); mtmd's experimental audio generation
+  is not exposed.
+
+## Notes
+
+- The prompt for a media request must be a binary (token lists
+  cannot carry marker positions).
+- A model loaded without `mmproj_path` rejects media with
+  `{error, no_mmproj}`; an image-only projector rejects audio parts
+  with `{error, {unsupported_media, audio}}`.
+- The per-step decode deadline does not bound the media prefill
+  (it spans several internal decodes); `erllama:cancel/1` still
+  interrupts it.
+
+## See also
+
+- [Loading a model](loading.md) - `mmproj_path`, `mmproj_opts`
+- [Tool calls](tool-calls.md) - chat message shapes
+- [Generating text](generation.md) - streaming, options, stats
+- [Testing](testing.md) - the vision suite's environment variables
+# Observability
+
+Watching what erllama is doing: per-model state, cache behavior,
+in-flight requests, memory, load progress, and llama.cpp's own logs.
+You need this page when you operate erllama in production or debug
+latency, and when you build a router in front of several models.
+
+## Per-model state
+
+```erlang
+{ok, Info} = erllama:model_info(M),
+#{status := Status,            %% idle | prefilling | generating
+  n_seq_max := N, available_seqs := Avail, pinned_idle_seqs := Pins,
+  arch := Arch, n_ctx_train := Train, recurrent := Rec,
+  vram_estimate_b := Vram} = Info.
+```
+
+`model_info/1` is a synchronous snapshot: lifecycle status, sequence
+pool balance, the model-family facts probed at load (`arch`,
+`n_params`, `recurrent`, `hybrid`, `n_swa`, ...), quantisation, and
+a VRAM estimate. `erllama:list_models/0` returns the same map for
+every loaded model.
+
+For hot paths (a router picking a model per request) use the
+lock-free accessors instead; they read an ETS row without touching
+the model process:
+
+```erlang
+{ok, Phase} = erllama:phase(M),          %% idle | prefilling | generating
+{ok, Pending} = erllama:pending_len(M),  %% queued admissions
+{ok, Hit} = erllama:last_cache_hit(M),   %% #{kind, prefix_len} | undefined
+Total = erllama:queue_depth(),           %% node-wide queued admissions
+{ok, D} = erllama:queue_depth(ModelId).  %% one model's queue depth
+```
+
+## In-flight requests
+
+```erlang
+Reqs = erllama:requests(),
+%% [#{ref := Ref, pid := Pid, model := ModelId}, ...]
+{ok, ReqInfo} = erllama:request_info(Ref).
+```
+
+Every admitted streaming request is registered until it finishes;
+`request_info/1` returns `{error, not_found}` afterwards. Use this to
+build cancellation UIs (`erllama:cancel(Ref)` works from any
+process).
+
+## Cache counters
+
+```erlang
+Counters = erllama:counters().
+%% #{hits_exact, hits_resume, hits_longest_prefix, hits_sticky_partial,
+%%   misses, saves_cold, saves_finish, evictions, restore_failed, ...}
+```
+
+Counters are node-wide, monotonic atomics; sample them periodically
+into your metrics system (Prometheus, statsd, OpenTelemetry). Two to
+alert on:
+
+- a rising `misses` to hits ratio means your prompts stopped sharing
+  prefixes (template drift, fingerprint churn);
+- a non-zero `restore_failed` on a recurrent model means exact-hit
+  reuse is degraded to cold fallbacks (correct, but slower).
+
+Ask the cache what a prompt would hit before running it:
+
+```erlang
+{ok, Bytes} = erllama:cached_prefix_len(M, PromptTokens).
+```
+
+`erllama_cache:info/0` reports rows and bytes per tier, and
+`erllama_cache:gc/0` / `evict_bytes/1,2` give you manual control
+(see [caching](caching.md)).
+
+## Memory
+
+```erlang
+{ok, #{total_b := T, free_b := F, used_b := U}} = erllama:vram_info(),
+{ok, #{source := Src, used_b := U2, total_b := T2}} = erllama:pressure().
+```
+
+`vram_info/0` sums GPU memory across devices (`{error, no_gpu}` on
+CPU-only builds). For the per-device breakdown use
+`erllama:list_devices/0`: every registered backend device with its
+name, type, free/total bytes, and capability flags (the same names
+the `devices` load option accepts; see
+[loading](loading.md#devices-moe-offload-and-auto-fit)).
+`pressure/0` samples the source the background
+evictor uses; `erllama:pressure_sources/0` lists what is available
+on this host. The scheduler evicts cache tiers under pressure
+automatically; see [configuration](configuration.md).
+
+## Load progress
+
+`load_model` blocks for the whole GGUF read. Get progress while it
+runs:
+
+```erlang
+Self = self(),
+spawn_link(fun() ->
+    {ok, _} = erllama:load_model(#{model_path => Path, progress_to => Self, model_id => <<"big">>})
+end),
+receive {erllama_load_progress, <<"big">>, P} -> io:format("~.0f%~n", [P * 100]) end.
+```
+
+Messages are `{erllama_load_progress, ModelId, Float}`: values in
+`[0.0, 1.0]`, non-decreasing, throttled to whole-percent steps,
+ending with exactly `1.0`.
+
+## Native llama.cpp logs
+
+llama.cpp and ggml log to stderr by default. Route their lines into
+Erlang's `logger` instead:
+
+```erlang
+%% in sys.config, before the application starts:
+{erllama, [{native_log_level, info}]}
+```
+
+Lines arrive as `logger` events under the domain `[erllama, native]`
+with levels mapped from ggml's (`debug | info | warning | error`).
+The default level is `warning`, which keeps the load banner quiet;
+`info` surfaces it. Filter or fan out with a standard `logger`
+handler on the domain:
+
+```erlang
+logger:add_handler(llama_native, logger_std_h, #{
+    filters => [{native, {fun logger_filters:domain/2, {log, sub, [erllama, native]}}}],
+    filter_default => stop
+}).
+```
+
+## Per-call tracing
+
+Every API call runs through a hackney-style middleware chain: wrap
+calls to time them, tag them, or short-circuit them. See
+[middleware](middleware.md).
+
+## See also
+
+- [Caching](caching.md) - counter semantics, tiers, eviction
+- [Configuration](configuration.md) - scheduler and pressure knobs
+- [Middleware](middleware.md) - per-call instrumentation
+# Sessions
+
+A session pins a conversation to one live sequence in the model's KV
+memory, so each turn only prefills the new tokens instead of the
+whole transcript. You need this page when you build anything
+multi-turn: an agent loop, a chat UI, or branching exploration over
+a shared prefix.
+
+## The concept
+
+erllama keeps conversation state at two levels:
+
+- **Live KV (sessions).** A session owns a sequence whose KV cells
+  stay in the model context between turns. Continuing it is nearly
+  free: only the new suffix is prefilled. Capacity is bounded by
+  `context_opts.n_seq_max`.
+- **The tiered cache.** Finished prefixes are also saved to the
+  byte-keyed cache (RAM/disk), so even a session that was evicted, or
+  a stateless caller resending the whole transcript, warm-restores
+  instead of prefilling cold. See [caching](caching.md).
+
+Sessions are the fast path; the cache is the safety net underneath.
+
+## Start and continue a session
+
+Pass any term as `session_id`; the first request creates the pin:
+
+```erlang
+{ok, R1} = erllama:complete(M, Prompt, #{session_id => my_chat, response_tokens => 64}),
+Transcript = <<Prompt/binary, (maps:get(reply, R1))/binary>>,
+
+%% Next turn: send the FULL transcript plus the new user text. The
+%% engine detects the stored prefix and only prefills the suffix.
+{ok, R2} = erllama:complete(M, <<Transcript/binary, "\nUser: and then?">>, #{
+    session_id => my_chat, response_tokens => 64
+}),
+sticky = maps:get(cache_hit_kind, R2).
+```
+
+The stored transcript is the previous turn's prompt plus generated
+tokens. When your next prompt strictly extends it you get
+`cache_hit_kind => sticky` and `cache_delta.read` equal to the stored
+length. When it diverges (a re-rendered template, an edited
+history), the engine reuses the longest common prefix in place
+(`partial`) or falls back to a cold admit below the `min_tokens`
+floor.
+
+`erllama:chat/3` uses the same mechanism: pass `session_id` in its
+options and each round of an agent loop reuses the rendered prefix
+(see `examples/agent_loop`).
+
+## Token-level continuation: `continue/3`
+
+Chat templates sometimes render history-dependent bytes that defeat
+prefix matching. `continue/3` skips the check: you assert the
+transcript and hand only the suffix tokens.
+
+```erlang
+{ok, Ref} = erllama:continue(M, SuffixTokens, #{
+    session_id => my_chat,
+    expect_committed => StoredTokens   %% optional transcript guard
+}),
+{ok, #{reply := Reply}} = erllama:collect(Ref, 30000).
+```
+
+With `expect_committed` the engine verifies the session's stored
+tokens first and fails with
+`{error, {transcript_mismatch, #{stored_len, expected_len, diverge_at}}}`
+on divergence, leaving the session intact for a retry. Stats report
+`cache_hit_kind => continuation`.
+
+## Fork a session
+
+`fork_session/3` duplicates a session's live KV into a new session,
+so two continuations explore different branches without re-prefilling
+the shared prefix:
+
+```erlang
+ok = erllama:fork_session(M, my_chat, branch_b),
+{ok, RA} = erllama:complete(M, <<Transcript/binary, " Option one:">>, #{session_id => my_chat}),
+{ok, RB} = erllama:complete(M, <<Transcript/binary, " Option two:">>, #{session_id => branch_b}).
+```
+
+Notes on forking:
+
+- You need free sequences: set `context_opts => #{n_seq_max => N}`
+  at load, and `kv_unified => true` makes the copy metadata-only
+  (branches share cells until they diverge).
+- The copy carries no logits, so the fork's first request must
+  extend the transcript; any normal continuation does.
+- It works on every model family; recurrent models copy the
+  compressed state tail.
+- It never queues. With no free sequence (after reclaiming the
+  least-recently-used idle session, never your source) you get
+  `{error, seq_capacity}`. Other errors: `no_session`,
+  `session_exists`, `sticky_busy` (source has an in-flight request),
+  `seq_cp_failed`.
+
+## End and reset
+
+```erlang
+ok = erllama:end_session(M, my_chat).
+```
+
+`end_session/2` frees the sequence and returns it to the pool.
+Idempotent: unknown ids and busy sequences are no-ops (call again
+after the in-flight request finishes). The transcript's prefix
+usually survives in the tiered cache, so a later turn on the same
+text still warm-restores.
+
+```erlang
+{ok, recovered} = erllama:reset_session(M, my_chat).
+```
+
+`reset_session/2` is the recovery hammer: it force-fails any
+in-flight request on the session (the caller sees
+`{error, engine_reset}`) and frees the sequence. It runs with a 5 s
+timeout so it stays usable when the engine is wedged.
+
+## Capacity
+
+- `n_seq_max` sequences exist; each idle session pins one. When a
+  new request needs a sequence and the pool is empty, the engine
+  reclaims the least-recently-used idle pin (that session's next
+  turn warm-restores from the cache instead), or queues when every
+  sequence has an in-flight request.
+- `model_info/1` reports the balance: `n_seq_max`,
+  `available_seqs`, and `pinned_idle_seqs` (reclaimable headroom).
+
+## See also
+
+- [Generating text](generation.md) - the request model and options
+- [Caching](caching.md) - what happens when a session is evicted
+- [Tool calls](tool-calls.md) - `chat/3` with sessions in agent loops
+# Testing your code
+
+Running your application's tests against the full erllama API with no
+GGUF file, no NIF, and no hardware. You need this page when you write
+unit tests for code that calls erllama: agent loops, HTTP handlers,
+routers, retrieval pipelines.
+
+## The stub backend
+
+`erllama_model_stub` is a deterministic in-memory backend. Load it by
+setting `backend` and skipping `model_path`:
+
+```erlang
+{ok, _} = application:ensure_all_started(erllama),
+{ok, M} = erllama:load_model(<<"test">>, #{backend => erllama_model_stub}),
+{ok, #{reply := Reply}} = erllama:complete(M, <<"hello world">>, #{response_tokens => 4}).
+```
+
+What it gives you:
+
+- **Determinism.** Tokenization hashes whitespace-delimited words;
+  each generated token derives from the context hash. The same
+  prompt always yields the same tokens, so assertions are stable.
+- **A real cache.** `kv_pack`/`kv_unpack` serialize the token list,
+  so cold saves, warm restores, sessions, forks, and `cache_delta`
+  behave end to end exactly like the llama backend.
+- **The full event protocol.** Streaming events, stop sequences,
+  logprobs (synthetic), thinking events, cancellation, and the
+  session API all work.
+
+Things a stub cannot give you: meaningful text, chat templates
+(`chat/3` returns `{error, chat_not_supported}`), embeddings that
+mean anything (deterministic 16-dim vectors), and load progress.
+
+## An eunit fixture
+
+```erlang
+with_erllama(Fun) ->
+    {ok, Started} = application:ensure_all_started(erllama),
+    {ok, M} = erllama:load_model(#{backend => erllama_model_stub}),
+    try
+        Fun(M)
+    after
+        erllama:unload(M),
+        [application:stop(A) || A <- lists:reverse(Started)]
+    end.
+
+my_handler_streams_test() ->
+    with_erllama(fun(M) ->
+        {ok, Ref} = erllama:stream(M, <<"prompt words here">>, #{response_tokens => 3}),
+        {ok, #{generated := Gen}} = erllama:collect(Ref, 5000),
+        ?assertEqual(3, length(Gen))
+    end).
+```
+
+## Behavior knobs
+
+The stub accepts load-config keys that shape its behavior for
+specific test scenarios:
+
+| Key | What it does |
+|---|---|
+| `step_delay_ms => N` | Hold every decode step N ms, so you can keep a request in flight while another races it (queueing, `sticky_busy`, cancellation tests). |
+| `thinking_capable => true` | Emit two `{thinking, _}` fragments and a `{thinking_end, _}` before the answer tokens. |
+| `fail_seq_rm_last => true` | Partial KV removals fail, emulating a recurrent model: warm exact hits fall back to cold and bump `restore_failed`. |
+| `fail_kv_unpack => true` | Cache restores fail: rows behave as misses. |
+| `fail_seq_cp => true` | `fork_session/3` fails with `seq_cp_failed`. |
+
+```erlang
+{ok, M} = erllama:load_model(#{
+    backend => erllama_model_stub,
+    step_delay_ms => 50
+}),
+{ok, Ref} = erllama:stream(M, <<"slow one">>, #{response_tokens => 100}),
+%% the request is reliably still running here:
+ok = erllama:cancel(Ref).
+```
+
+Test helpers on the module itself let you assert what the engine did:
+`erllama_model_stub:sampler_new_cfgs/0` records every sampler config
+built, `seq_rm_last_calls/0` and `seq_cp_calls/0` record KV
+operations, `wedge_next_step/1` makes the next decode fail with a
+reason of your choice (recovery-path testing).
+
+## Testing against a real model
+
+Keep one small, fast integration suite gated on an environment
+variable, following erllama's own pattern:
+
+```erlang
+init_per_suite(Config) ->
+    case os:getenv("MY_TEST_MODEL") of
+        false -> {skip, "set MY_TEST_MODEL to a GGUF path"};
+        Path ->
+            {ok, _} = application:ensure_all_started(erllama),
+            [{model_path, Path} | Config]
+    end.
+```
+
+A 1-2B instruct model (Qwen2.5-1.5B, TinyLlama) is enough to verify
+prompts render and replies parse; use `temperature => 0.0` so runs
+are reproducible. From escripts, exit with `init:stop()` rather than
+`halt()` so the GPU backend tears down cleanly.
+
+erllama's own multimodal suite gates the same way on a model pair:
+`LLAMA_TEST_VISION_MODEL` + `LLAMA_TEST_MMPROJ` (SmolVLM-256M and
+its mmproj are the smallest practical pair), plus optional
+`LLAMA_TEST_AUDIO_MODEL` + `LLAMA_TEST_AUDIO_MMPROJ` for
+audio-capable projectors. For stub-based media tests, the stub
+backend takes `media_caps => #{vision => true, audio => false}`,
+`media_n_pos => N` and `fail_media_prefill => true` load knobs.
+
+## Notes
+
+- The stub needs no `model_path` but accepts every other load key,
+  so your production config maps mostly reuse.
+- Cache-dependent assertions want a permissive policy in tests:
+  `policy => #{min_tokens => 4, cold_min_tokens => 4, boundary_trim_tokens => 0, boundary_align_tokens => 1}`
+  makes even short prompts save and hit.
+
+## See also
+
+- [Examples](examples.md) - a 10-second smoke test, more recipes
+- [Loading a model](loading.md) - the full config map
+- `erllama_model_backend` - write your own backend behind the same API
+# Tokens and vocabulary
+
+Converting between text and token ids, inspecting the model's special
+tokens, and assembling fill-in-the-middle prompts. You need this page
+when you work below the text-level APIs: `stream/3` and `continue/3`
+take token lists, and code-completion (FIM) prompts are built from
+special token ids.
+
+## Tokenize
+
+```erlang
+{ok, Tokens} = erllama:tokenize(M, <<"Hello world">>),
+{ok, Tokens2} = erllama:tokenize(M, <<"<|im_start|>user">>, #{
+    add_special => false,   %% no automatic BOS/EOS (default: true)
+    parse_special => true   %% recognise special-token text (default: false)
+}).
+```
+
+`add_special` controls whether the tokenizer prepends/appends the
+model's configured BOS/EOS. `parse_special` lets marker text like
+`<|im_start|>` map to its single special token instead of being
+tokenized as plain characters; you want it when you hand-render chat
+prompts (that is what `chat/3` uses internally).
+
+## Detokenize
+
+```erlang
+{ok, Text} = erllama:detokenize(M, Tokens).
+```
+
+The arity-2 form drops special tokens from the output. It is also
+the form the cache byte-keys are computed over, so its output is
+stable across releases.
+
+To see the special tokens, use the arity-3 form:
+
+```erlang
+{ok, WithMarkers} = erllama:detokenize(M, Tokens, #{unparse_special => true}),
+{ok, Trimmed} = erllama:detokenize(M, Tokens, #{remove_special => true}).
+```
+
+`unparse_special` renders special/control tokens (`<|im_start|>`,
+FIM markers, ...) into the text; `remove_special` strips a leading
+BOS / trailing EOS on models configured to add them. Note the
+arity-3 form uses llama.cpp's `llama_detokenize`, which on
+SentencePiece models trims the synthetic leading space that the
+arity-2 form preserves; do not expect byte equality between the two
+forms.
+
+## Vocabulary and special tokens
+
+```erlang
+{ok, V} = erllama:vocab_info(M),
+#{n_vocab := N, bos := Bos, eos := Eos, eot := Eot,
+  fim_pre := Pre, fim_suf := Suf, fim_mid := Mid} = V.
+```
+
+Every token key is an integer id or `undefined` when the model has
+no such token. `add_bos` / `add_eos` tell you whether the tokenizer
+inserts them automatically. Use `eot` (end-of-turn) when you build
+multi-turn prompts by hand, and check `eos =/= undefined` before
+relying on stop behavior.
+
+## Fill-in-the-middle (infill)
+
+Code models trained for FIM take the surrounding code as
+`fim_pre ++ Prefix ++ fim_suf ++ Suffix ++ fim_mid` and generate the
+middle:
+
+```erlang
+{ok, #{fim_pre := Pre, fim_suf := Suf, fim_mid := Mid}} = erllama:vocab_info(M),
+{ok, PrefixT} = erllama:tokenize(M, <<"def add(a, b):\n    ">>, #{add_special => false}),
+{ok, SuffixT} = erllama:tokenize(M, <<"\n\nprint(add(1, 2))">>, #{add_special => false}),
+Prompt = [Pre | PrefixT] ++ [Suf | SuffixT] ++ [Mid],
+{ok, Ref} = erllama:stream(M, Prompt, #{
+    response_tokens => 64,
+    infill => true,          %% llama.cpp's FIM-oriented final sampler
+    stop_sequences => [<<"\n\n">>]
+}),
+{ok, #{reply := Middle}} = erllama:collect(Ref, 30000).
+```
+
+Skip the FIM path when `fim_pre` is `undefined`: the model was not
+trained for it. `fim_rep` / `fim_sep` exist on models with
+repository-level FIM formats; consult the model card for their
+layout.
+
+## Notes
+
+- Token ids are model-specific; never mix ids across models.
+- `tokenize/2` on a long input is bounded (inputs over the NIF's
+  size cap return `{error, too_large}`).
+- Round-tripping `tokenize -> detokenize` reproduces the text for
+  plain content; special tokens and byte-fallback edge cases can
+  differ by markers or a leading space, as described above.
+
+## See also
+
+- [Generating text](generation.md) - `stream/3` takes token lists
+- [Sessions](sessions.md) - `continue/3` and transcript tokens
+- [Configuration](configuration.md#sampling-reference) - the `infill` stage
+# Tool calls
+
+Letting the model call functions you define: you describe your tools,
+the model asks for calls, you execute them and feed the results back
+until the model answers in plain text. You need this page when you
+build agents, assistants with actions, or anything where the model
+drives your code.
+
+## The round trip
+
+One tool interaction is a loop of chat turns:
+
+```text
+you                          erllama                     model
+ |-- messages + tools ------> chat/3 --- rendered ------> |
+ |                                                        | decides
+ |<-- message with tool_calls --- parsed <--- output ---- |
+ |-- run each call
+ |-- messages ++ assistant turn ++ tool results
+ |------------------------------> chat/3 (same session) ->|
+ |<-- message with content (or more calls: loop again) ---|
+```
+
+`erllama:chat/3` does the erllama half in one call: it renders your
+messages and tool definitions through the model's own chat template,
+generates with the template's tool grammar enforced, and parses the
+output into a structured message. Every template family llama.cpp
+knows (Qwen, Llama 3, Mistral, Hermes, GPT-OSS, ...) works without
+per-model configuration. Your half is running the calls and
+appending the results.
+
+## 1. Define your tools
+
+A tool is a name, a description the model reads, and a JSON schema
+for its arguments:
+
+```erlang
+Tools = [
+    #{name => <<"get_weather">>,
+      description => <<"Current weather for a city">>,
+      parameters => #{type => object,
+                      properties => #{city => #{type => string}},
+                      required => [city]}}
+].
+```
+
+Write descriptions for the model, not for humans: say what the tool
+answers and when to use it. Keep schemas small; every property is
+prompt tokens on every turn.
+
+## 2. Ask for a turn
+
+```erlang
+Messages = [
+    #{role => system, content => <<"You are a helpful assistant.">>},
+    #{role => user, content => <<"What is the weather in Paris?">>}
+],
+{ok, #{message := Msg}} =
+    erllama:chat(Model, Messages, #{tools => Tools, temperature => 0.0}).
+```
+
+`Msg` is an `erllama:parsed_message()`:
+
+```erlang
+#{role => <<"assistant">>,
+  content => <<>>,                      %% text the model said, if any
+  reasoning_content => undefined,       %% thinking text, if extracted
+  tool_calls => [#{name => <<"get_weather">>,
+                   arguments => #{<<"city">> => <<"Paris">>},
+                   id => undefined}]}
+```
+
+`arguments` is already decoded from JSON. `tool_calls =:= []` means
+the model answered directly; `content` is your reply and the loop
+ends. `id` is `undefined` unless the template mints ids; mint your
+own when your client protocol needs them.
+
+## 3. Execute the calls
+
+Run each requested call yourself and produce a result string
+(usually JSON). Treat arguments as untrusted input: validate against
+your schema, bound what the tool can touch, and return errors as
+data so the model can react:
+
+```erlang
+run_tool(#{name := <<"get_weather">>, arguments := #{<<"city">> := City}}) ->
+    case weather_api:lookup(City) of
+        {ok, W} -> iolist_to_binary(json:encode(W));
+        {error, unknown_city} -> <<"{\"error\": \"unknown city\"}">>
+    end;
+run_tool(#{name := Name}) ->
+    iolist_to_binary([<<"{\"error\": \"unknown tool ">>, Name, <<"\"}">>]).
+```
+
+## 4. Feed the results back and loop
+
+Append two things to the conversation: the assistant turn that made
+the calls (in the OpenAI shape, `arguments` re-encoded as a JSON
+string) and one `tool` message per result, then call `chat/3` again:
+
+```erlang
+tool_loop(Model, Messages, Tools) ->
+    Opts = #{tools => Tools, temperature => 0.0, session_id => agent},
+    {ok, #{message := Msg}} = erllama:chat(Model, Messages, Opts),
+    case maps:get(tool_calls, Msg) of
+        [] ->
+            {ok, maps:get(content, Msg)};
+        Calls ->
+            Assistant = #{role => assistant,
+                          content => maps:get(content, Msg),
+                          tool_calls => [call_json(C) || C <- Calls]},
+            Results = [#{role => tool,
+                         tool_call_id => call_id(C),
+                         content => run_tool(C)} || C <- Calls],
+            tool_loop(Model, Messages ++ [Assistant | Results], Tools)
+    end.
+
+call_id(#{id := undefined, name := Name}) -> Name;
+call_id(#{id := Id}) -> Id.
+
+call_json(#{name := Name, arguments := Args} = C) ->
+    #{id => call_id(C),
+      type => function,
+      function => #{name => Name,
+                    arguments => iolist_to_binary(json:encode(Args))}}.
+```
+
+Two things make this loop cheap and robust:
+
+- The `session_id` pins the conversation's KV cells, so every round
+  only prefills the new suffix (the tool results), not the whole
+  transcript. See [sessions](sessions.md).
+- Always cap the loop (a max-rounds counter): a confused model can
+  request calls forever.
+
+`examples/agent_loop` in the repository is this loop as a complete
+runnable application.
+
+## Message shapes
+
+The conversation list uses the OpenAI shapes throughout:
+
+| Role | Keys | Meaning |
+|---|---|---|
+| `system` | `content` | instructions, once at the top |
+| `user` | `content` | the human turn |
+| `assistant` | `content`, optional `tool_calls` | a model turn; `tool_calls` entries are `#{id, type => function, function => #{name, arguments}}` with `arguments` as a JSON **string** |
+| `tool` | `content`, `tool_call_id`, optional `name` | one result per call, matched by id |
+
+## Enforcement: `tool_choice`
+
+With tools present, the grammar llama.cpp synthesizes from the chat
+template is enforced during sampling, not just suggested by the
+prompt:
+
+- `tool_choice => auto` (default): the model may answer in text or
+  call tools. A lazy grammar arms itself only when the model opens a
+  call, so free text stays unconstrained, but an opened call is
+  always syntactically valid.
+- `tool_choice => required`: the whole reply is constrained to a
+  call; `tool_calls` is never empty.
+- `tool_choice => none`: tools stay in the prompt for context, but
+  the model cannot call them.
+
+`parallel_tool_calls => true` lets one turn request several calls;
+run them all and append one `tool` message each.
+
+Passing your own `grammar` together with active tools is rejected
+(`{error, {invalid_option, grammar, conflicts_with_tools}}`); a
+caller grammar otherwise replaces the template's.
+
+## Forcing a schema instead of tools
+
+When you want structured output rather than actions, constrain the
+reply itself:
+
+```erlang
+Schema = #{type => object,
+           properties => #{answer => #{type => string}},
+           required => [answer]},
+{ok, #{message := #{content := Json}}} =
+    erllama:chat(Model, Messages, #{json_schema => Schema}),
+#{<<"answer">> := Answer} = json:decode(Json).
+```
+
+`json_schema` (OpenAI `response_format` semantics) grammar-constrains
+the content, so `json:decode/1` always succeeds. It cannot be
+combined with `tools`
+(`{error, {invalid_option, json_schema, conflicts_with_tools}}`).
+
+## Streaming a tool turn
+
+For token-by-token delivery use the three-step form: render, stream,
+parse. Merge the `sampler_opts` and `stop_sequences` that
+`chat_apply/3` returns into the stream options; that is the
+template's constraint set (`chat/3` does the same merge internally):
+
+```erlang
+{ok, #{prompt := Prompt, params := Params,
+       sampler_opts := SamplerOpts, stop_sequences := Stops}} =
+    erllama:chat_apply(Model, Messages, #{tools => Tools}),
+{ok, Tokens} = erllama:tokenize(Model, Prompt,
+                                #{add_special => false, parse_special => true}),
+StreamOpts = maps:merge(SamplerOpts,
+                        #{temperature => 0.0, stop_sequences => Stops}),
+{ok, Ref} = erllama:stream(Model, Tokens, StreamOpts),
+{ok, #{reply := Reply}} = erllama:collect(Ref, 60000),
+{ok, Msg} = erllama:chat_parse(Params, Reply, false).
+```
+
+While the stream runs, `chat_parse(Params, PartialReply, true)`
+parses a prefix and returns what is complete so far: content deltas
+to show the user, and a tool call whose name is known while its
+arguments are still generating. `Params` is valid for this request
+only; call `chat_apply/3` again for the next turn.
+
+## Thinking and prefill
+
+- `enable_thinking => false` suppresses the thinking preamble on
+  templates that support it; `chat_apply/3` reports
+  `supports_thinking` plus the template's thinking tags.
+- `reasoning_format` (default `deepseek`) extracts thinking text into
+  `reasoning_content`; `reasoning_format => none` leaves it inline in
+  `content`.
+- `continue_final_message => content` (or `auto` / `reasoning`) turns
+  a trailing assistant message into a prefill: the model continues it
+  instead of starting a new turn. The prefill text ends up at the
+  tail of the rendered prompt and is included in the parsed message.
+
+## Troubleshooting
+
+- **`{error, {chat_parse_failed, Reason}}`**: the model produced
+  output the parser rejects. With enforcement on this is rare; when
+  it happens with a `Qwen/Qwen2.5-*-Instruct-GGUF` file, the shipped
+  template has doubled braces in its tool example. Load the corrected
+  template with the `chat_template` option (see
+  `examples/agent_loop/priv/qwen2.5-instruct.jinja`).
+- **The model never calls tools** under `auto`: strengthen the tool
+  descriptions, or use `required` for the turn where a call is
+  mandatory.
+- **`{error, chat_not_supported}`**: the stub backend has no chat
+  template; test tool loops against a small real model
+  (see [testing](testing.md)).
+- **`{error, no_template}`**: the GGUF ships no chat template;
+  `render_chat_template/2` is the legacy renderer for that case (it
+  returns tokens and does no parsing).
+
+## See also
+
+- [Sessions](sessions.md) - pinning the loop's KV across rounds
+- [Generating text](generation.md) - streaming events, options
+- [Examples](examples.md) - more recipes, including streaming parses

@@ -55,6 +55,10 @@ order, to the extracted tarball before copying it:
   device 0. erllama's tensor-parallel ranks hold one real device; the
   others are placeholders that read as zeros, so a checkpoint of a
   mirrored tensor on any rank but the first held zeros.
+- [meta-tensor-get-slot.patch](scripts/patches/meta-tensor-get-slot.patch)
+  adds `ggml_backend_meta_tensor_get_slot`, which reads one device's
+  copy of a split-backend tensor. The diagnostics (`ctx_diag` `moe_rd`) read the
+  rank's own copy instead.
 
 When updating the pin, check whether upstream has fixed each one; once
 it has, remove that patch. A patch failure leaves the current vendored

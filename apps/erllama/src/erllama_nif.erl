@@ -92,8 +92,10 @@
     tp_close/1,
     tp_bootstrap_selftest/5,
     tp_stats/1,
+    tp_profile/2,
     tp_decode/2,
     tp_decode_seq/4,
+    tp_nll/4,
     kv_seq_pos_max/2,
     ctx_diag/2,
     tp_follow/2,
@@ -868,10 +870,19 @@ nif_tp_bootstrap_selftest(_World, _Payload, _Rounds, _Agent, _TimeoutMs) ->
 -spec tp_stats(tp_rank_ref()) -> {ok, map()}.
 tp_stats(Rank) -> nif_tp_stats(Rank).
 
+%% Profiling: wait for the compute before each of the model's in-graph
+%% reductions and for the reduction, adding both up (`compute_us',
+%% `reduce_us' and `profiled' in tp_stats/1). It slows the step down.
+%% `skip' (every rank at once, timing only) skips the reductions: the
+%% results are wrong.
+-spec tp_profile(tp_rank_ref(), boolean() | skip) -> ok | {error, not_loaded}.
+tp_profile(Rank, On) when is_boolean(On); On =:= skip -> nif_tp_profile(Rank, On).
+
 -spec tp_decode(context_ref(), [token_id()]) -> {ok, binary()} | {error, atom()}.
 tp_decode(Ctx, Tokens) -> nif_tp_decode(Ctx, Tokens).
 
 nif_tp_stats(_Rank) -> erlang:nif_error(nif_not_loaded).
+nif_tp_profile(_Rank, _On) -> erlang:nif_error(nif_not_loaded).
 nif_tp_decode(_Ctx, _Tokens) -> erlang:nif_error(nif_not_loaded).
 
 %% tp_decode/2 on sequence `Seq', with the logits of every row (`true')
@@ -883,6 +894,18 @@ tp_decode_seq(Ctx, Seq, Tokens, All) -> nif_tp_decode_seq(Ctx, Seq, Tokens, All)
 
 nif_tp_decode_seq(_Ctx, _Seq, _Tokens, _All) -> erlang:nif_error(nif_not_loaded).
 
+%% Quality measurement: decode `Tokens' after what `Seq' holds and score
+%% row i against `Targets'[i] (the token that follows it; -1 skips it):
+%% each row's negative log-likelihood (native doubles, 0.0 when skipped)
+%% and whether the target was the argmax (one byte a row: 1, 0, or 255
+%% when skipped). Every rank of a split model makes the same call.
+-spec tp_nll(context_ref(), non_neg_integer(), [token_id()], [integer()]) ->
+    {ok, binary(), binary()} | {error, atom()}.
+tp_nll(Ctx, Seq, Tokens, Targets) when length(Tokens) =:= length(Targets) ->
+    nif_tp_nll(Ctx, Seq, Tokens, Targets).
+
+nif_tp_nll(_Ctx, _Seq, _Tokens, _Targets) -> erlang:nif_error(nif_not_loaded).
+
 %% The highest position sequence `Seq' holds, -1 when empty.
 -spec kv_seq_pos_max(context_ref(), non_neg_integer()) -> integer() | {error, atom()}.
 kv_seq_pos_max(Ctx, Seq) -> nif_kv_seq_pos_max(Ctx, Seq).
@@ -893,7 +916,13 @@ nif_kv_seq_pos_max(_Ctx, _Seq) -> erlang:nif_error(nif_not_loaded).
 %% records the input tensors of the next decodes' graphs, `read' returns
 %% them as `{Name, Type, [Ne0, Ne1, Ne2, Ne3]}' and disarms. `perf'
 %% (any context): llama.cpp's graph reuse and reallocation counters.
--spec ctx_diag(context_ref(), arm | read | perf) -> ok | list() | map() | {error, atom()}.
+%% `nextn1' / `nextn0' (any context, profiling): turn on or off the
+%% nextn embeddings an MTP drafter reads. `moe_on' then `moe_rd' (with
+%% `diag_inputs'): the experts each MoE layer's rows selected in the last
+%% decode, as `{Layer, Tokens, K, Distinct}'; recording runs the step in
+%% pieces, so it is not for timing.
+-spec ctx_diag(context_ref(), arm | read | perf | nextn1 | nextn0 | moe_on | moe_rd) ->
+    ok | list() | map() | {error, atom()}.
 ctx_diag(Ctx, Op) -> nif_ctx_diag(Ctx, Op).
 
 nif_ctx_diag(_Ctx, _Op) -> erlang:nif_error(nif_not_loaded).

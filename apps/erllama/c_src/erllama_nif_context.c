@@ -4,9 +4,12 @@
  * (arm_decode / classify_decode_error) and external aborts. */
 
 #include "erllama_nif_int.h"
+#include "erllama_mtp.h"
 #include "erllama_safe.h"
+#include "erllama_tp_nif.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* =========================================================================
@@ -20,6 +23,10 @@
  * ========================================================================= */
 
 #define ERLLAMA_DIAG_MAX 128
+#define ERLLAMA_DIAG_LAYERS 256
+#define ERLLAMA_DIAG_EXPERTS 1024
+#define ERLLAMA_DIAG_TOKENS 11
+#define ERLLAMA_DIAG_K 16
 
 typedef struct erllama_diag_s {
     int on;
@@ -29,7 +36,58 @@ typedef struct erllama_diag_s {
         int type;
         int64_t ne[4];
     } rec[ERLLAMA_DIAG_MAX];
+    /* `moe_on': the experts each MoE layer's rows selected (the
+     * `ffn_moe_topk-<layer>' tensors), read after they are computed. */
+    int moe;
+    /* A split model's mirrored tensors are read from this rank's own
+     * device slot (the split backend reads slot 0, which on the other
+     * ranks is a placeholder of zeros); -1 when not split. */
+    int slot;
+    struct {
+        int32_t tokens;
+        int32_t k;
+        int32_t distinct;
+        int32_t ids[ERLLAMA_DIAG_TOKENS][ERLLAMA_DIAG_K];
+    } layer[ERLLAMA_DIAG_LAYERS];
 } erllama_diag_t;
+
+static int topk_layer(const struct ggml_tensor *t) {
+    static const char prefix[] = "ffn_moe_topk-";
+    if (strncmp(t->name, prefix, sizeof(prefix) - 1) != 0) {
+        return -1;
+    }
+    char *end = NULL;
+    long il = strtol(t->name + sizeof(prefix) - 1, &end, 10);
+    return end && *end == '\0' && il >= 0 && il < ERLLAMA_DIAG_LAYERS ? (int) il : -1;
+}
+
+/* The distinct expert ids over the rows of a computed top-k tensor
+ * (I32, [k, tokens]). */
+static void diag_moe(erllama_diag_t *d, struct ggml_tensor *t, int il) {
+    if (t->type != GGML_TYPE_I32 || t->ne[0] <= 0 || t->ne[0] > ERLLAMA_DIAG_K || t->ne[1] <= 0 ||
+        t->ne[1] > ERLLAMA_DIAG_TOKENS) {
+        return;
+    }
+    uint8_t seen[ERLLAMA_DIAG_EXPERTS] = {0};
+    int32_t distinct = 0;
+    for (int64_t j = 0; j < t->ne[1]; j++) {
+        int32_t *ids = d->layer[il].ids[j];
+        const size_t off = (size_t) j * t->nb[1];
+        const size_t size = sizeof(int32_t) * (size_t) t->ne[0];
+        if (d->slot < 0 || !ggml_backend_meta_tensor_get_slot(t, (size_t) d->slot, ids, off, size)) {
+            ggml_backend_tensor_get(t, ids, off, size);
+        }
+        for (int64_t i = 0; i < t->ne[0]; i++) {
+            if (ids[i] >= 0 && ids[i] < ERLLAMA_DIAG_EXPERTS && !seen[ids[i]]) {
+                seen[ids[i]] = 1;
+                distinct++;
+            }
+        }
+    }
+    d->layer[il].tokens = (int32_t) t->ne[1];
+    d->layer[il].k = (int32_t) t->ne[0];
+    d->layer[il].distinct = distinct;
+}
 
 static void diag_record(erllama_diag_t *d, const struct ggml_tensor *s) {
     for (int i = 0; i < d->n; i++) {
@@ -49,7 +107,14 @@ static void diag_record(erllama_diag_t *d, const struct ggml_tensor *s) {
 
 static bool erllama_diag_cb(struct ggml_tensor *t, bool ask, void *user_data) {
     erllama_diag_t *d = (erllama_diag_t *) user_data;
+    int il = d->moe ? topk_layer(t) : -1;
     if (!ask) {
+        if (il >= 0) {
+            diag_moe(d, t, il);
+        }
+        return true;
+    }
+    if (il >= 0) {
         return true;
     }
     if (d->on) {
@@ -67,9 +132,14 @@ void erllama_diag_free(struct erllama_diag_s *d) {
     enif_free(d);
 }
 
-/* nif_ctx_diag(Ctx, arm | read | perf):
+/* nif_ctx_diag(Ctx, arm | read | perf | moe_on | moe_rd | nextn1 | nextn0):
  *   arm  -> ok: clear the records and record during the next decodes;
  *   read -> [{Name, Type, [Ne0, Ne1, Ne2, Ne3]}], and disarm;
+ *   moe_on -> ok: record the experts each MoE layer selects (this asks
+ *           for the top-k tensors' data, so the step runs in pieces);
+ *   moe_rd -> [{Layer, Tokens, K, DistinctExperts, [[ExpertId]]}] of
+ *           the last decode (each token's selection, read from this
+ *           rank's own copy on a split model), and stop;
  *   perf -> #{n_reused, n_reallocs_same, n_reallocs_diff, n_eval, n_p_eval}
  *           (llama_perf_context; works without `diag_inputs'). */
 ERL_NIF_TERM nif_ctx_diag(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
@@ -92,12 +162,42 @@ ERL_NIF_TERM nif_ctx_diag(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         enif_make_map_put(env, out, enif_make_atom(env, "n_reallocs_diff"), enif_make_int(env, p.n_reallocs_diff), &out);
         enif_make_map_put(env, out, enif_make_atom(env, "n_eval"), enif_make_int(env, p.n_eval), &out);
         enif_make_map_put(env, out, enif_make_atom(env, "n_p_eval"), enif_make_int(env, p.n_p_eval), &out);
+    } else if (strcmp(op, "nextn1") == 0 || strcmp(op, "nextn0") == 0) {
+        /* Profiling: the nextn embeddings an MTP drafter reads (every
+         * rank of a split model must make the same call). */
+        erllama_mtp_target_nextn(c->ctx, op[5] == '1');
+        out = atom_ok;
     } else if (!c->diag) {
         out = erllama_error(env, atom_not_supported);
     } else if (strcmp(op, "arm") == 0) {
         c->diag->n = 0;
         c->diag->on = 1;
         out = atom_ok;
+    } else if (strcmp(op, "moe_on") == 0) {
+        memset(c->diag->layer, 0, sizeof(c->diag->layer));
+        c->diag->moe = 1;
+        out = atom_ok;
+    } else if (strcmp(op, "moe_rd") == 0) {
+        c->diag->moe = 0;
+        out = enif_make_list(env, 0);
+        for (int il = ERLLAMA_DIAG_LAYERS - 1; il >= 0; il--) {
+            if (c->diag->layer[il].tokens > 0) {
+                ERL_NIF_TERM rows = enif_make_list(env, 0);
+                for (int j = c->diag->layer[il].tokens - 1; j >= 0; j--) {
+                    ERL_NIF_TERM ids = enif_make_list(env, 0);
+                    for (int i = c->diag->layer[il].k - 1; i >= 0; i--) {
+                        ids = enif_make_list_cell(env, enif_make_int(env, c->diag->layer[il].ids[j][i]), ids);
+                    }
+                    rows = enif_make_list_cell(env, ids, rows);
+                }
+                out = enif_make_list_cell(
+                    env,
+                    enif_make_tuple5(env, enif_make_int(env, il), enif_make_int(env, c->diag->layer[il].tokens),
+                                     enif_make_int(env, c->diag->layer[il].k),
+                                     enif_make_int(env, c->diag->layer[il].distinct), rows),
+                    out);
+            }
+        }
     } else if (strcmp(op, "read") == 0) {
         c->diag->on = 0;
         out = enif_make_list(env, 0);
@@ -225,6 +325,7 @@ ERL_NIF_TERM nif_new_context(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]
                 return erllama_error(env, atom_oom);
             }
             memset(diag, 0, sizeof(*diag));
+            diag->slot = m->tp_rank ? erllama_tp_slot(m->tp_rank) : -1;
             params.cb_eval = erllama_diag_cb;
             params.cb_eval_user_data = diag;
         }

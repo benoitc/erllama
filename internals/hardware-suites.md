@@ -86,3 +86,31 @@ ERLLAMA_TP_HOSTS=hostA,hostB rebar3 ct --dir apps/erllama/test \
 | tensor parallelism (`erllama_tp*`, `erllama_model_tp`, `erllama_tp_nif.cpp`) | `erllama_tp_bootstrap_SUITE`, then `erllama_tp_nccl_SUITE`, `erllama_tp_failure_SUITE`, `erllama_tp_checkpoint_SUITE`; the GLM suites for hybrid-model work |
 | multimodal | `erllama_vision_SUITE` (with the audio pair if you touched audio), `real_model_image_chat` in `erllama_server_http_SUITE` |
 | the vendored llama.cpp | every single-machine suite above, and on the CUDA hosts at least `erllama_tp_nccl_SUITE` (see [UPDATE_LLAMA.md](../apps/erllama/UPDATE_LLAMA.md) and [tensor-parallel.md](tensor-parallel-design.md#when-you-bump-llamacpp)) |
+
+### GLM performance baseline on two GB10s
+
+Use the Q4_K target and its Q8_0 MTP head on both hosts. Run from the
+repository root with OTP 28.3.1. For a separate build on the hosts, set
+`ERLLAMA_TP_CHECKOUT` to its directory relative to each host's home.
+Use the same CUDA/NCCL build on both ranks. Set the output directory
+before running the cases.
+
+```sh
+export ERLLAMA_TP_HOSTS=gx10-fa8e.local,gx10-e25e.local
+export ERLLAMA_TP_NCCL_ENV='NCCL_NET=IB NCCL_IB_HCA==rocep1s0f0'
+export ERLLAMA_TP_GLM=erllama-tp/models/glm53-flash-q4k/GLM-5.3-Flash-Q4_K-00001-of-00002.gguf
+export ERLLAMA_TP_GLM_MTP=erllama-tp/models/glm53-flash-q4k/mtp-GLM-5.3-Flash-Q8_0.gguf
+export ERLLAMA_TP_BENCH_CLIENT="$PWD/scripts/glm_serving/bench_client.py"
+export ERLLAMA_TP_BENCH_OUT="$(mktemp -d)"
+rebar3 ct --dir apps/erllama/test --suite erllama_tp_mtp_SUITE \
+  --case mtp_decode,mtp_batch,server_bench,kernel_profile,prefill_sweep
+```
+
+Run the TensorFold legs in the same reserved window with
+`scripts/glm_serving/tf_bench.sh gx10-fa8e.local "$ERLLAMA_TP_BENCH_OUT/tensorfold.jsonl"`.
+It restarts TensorFold for each configuration and probes the deployed
+configuration at the end. Archive the CT logs, JSON, model hashes,
+build identifiers, NCCL transport lines and both ranks' Nsight reports
+together. For the row-cost fit use the uninstrumented six-point sweep.
+The first-text spans use the HTTP client's clock on the serving node
+and include overlapping operations when several requests share a step.
