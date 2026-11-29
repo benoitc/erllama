@@ -918,43 +918,7 @@ early_stream_checkpoints(Config) ->
 
 early_stream_cancel(Config) ->
     with_early_stream_model(Config, fun(Model) ->
-        Pid = erllama_registry:whereis_name(Model),
-        Owner = self(),
-        %% Hold the first tick before it enters the NIF so cancel is queued
-        %% ahead of the ingestion tick. No sleeps or races with GPU timing.
-        Hook = fun
-            (armed, {in, {cast, tick}, running}, _) ->
-                Owner ! ready_to_cancel,
-                receive
-                    resume_prefill -> done
-                after 5000 -> error(prefill_timeout)
-                end;
-            (St, _, _) ->
-                St
-        end,
-        ok = sys:install(Pid, {Hook, armed}),
-        {ok, Ref} = erllama:stream(Model, [42], #{response_tokens => 8, temperature => 0.0}),
-        receive
-            ready_to_cancel -> ok
-        after 5000 -> ct:fail(no_prefill_tick)
-        end,
-        ok = erllama:cancel(Ref),
-        Pid ! resume_prefill,
-        {ok, Cancel} = erllama:collect(Ref, 60000),
-        ?assertMatch(
-            #{
-                finish_reason := cancelled,
-                generated := [_],
-                committed_tokens := 1,
-                finish_key := undefined
-            },
-            Cancel
-        ),
-        ok = sys:remove(Pid, Hook),
-        ?assertMatch(
-            #{generated := [_], committed_tokens := 2},
-            stream_collect(Model, [42], #{response_tokens => 1})
-        )
+        erllama_early_stream_check:cancel(Model, #{temperature => 0.0}, true)
     end).
 
 assert_same_stream(Expected, Actual) ->

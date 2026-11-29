@@ -320,6 +320,46 @@ with_mtp_model(Body) ->
         end
     end).
 
+early_mtp_cancel_test() ->
+    with_model(#{early_stream_token => true}, fun(Id) ->
+        erllama_early_stream_check:cancel(Id, mtp_opts(8), true)
+    end).
+
+early_mtp_stream_commits_first_token_once_test() ->
+    with_model(
+        #{early_stream_token => true, context_opts => #{n_seq_max => 2}, step_delay_ms => 20}, fun(
+            Id
+        ) ->
+            erllama_model_stub:reset_mtp_calls(),
+            try
+                {ok, A} = erllama:stream(Id, [42], mtp_opts(32)),
+                {ok, B} = erllama:stream(Id, [43], mtp_opts(5)),
+                {PartsB, StatsB} = collect_stream(B, 5000),
+                {PartsA, StatsA} = collect_stream(A, 5000),
+                [
+                    ?assertEqual({N, N, N + 1}, {
+                        length(Parts),
+                        length(maps:get(generated, Stats)),
+                        maps:get(committed_tokens, Stats)
+                    })
+                 || {Parts, Stats, N} <-
+                        [{PartsA, StatsA, 32}, {PartsB, StatsB, 5}]
+                ],
+                Known = [{Seq, Tok} || {prefill_token, Seq, Tok} <- erllama_model_stub:mtp_calls()],
+                ?assertMatch([_ | _], Known),
+                lists:foreach(
+                    fun({Seq, Tok}) ->
+                        Stats = lists:nth(Seq + 1, [StatsA, StatsB]),
+                        ?assertEqual(Tok, hd(maps:get(generated, Stats)))
+                    end,
+                    Known
+                )
+            after
+                erllama_model_stub:reset_mtp_calls()
+            end
+        end
+    ).
+
 %% The backend refuses the neighbour's sampler in a batched round; only
 %% the neighbour loses drafting. The first request (seq 0) still drafts,
 %% and drafts alone once the neighbour (seq 1) has finished.

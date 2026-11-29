@@ -648,7 +648,8 @@ mtp_step(Ctx, Sampler, Mtp, SeqId, MaxDraft) -> nif_mtp_step(Ctx, Sampler, Mtp, 
 %% One mtp_step/5 round for several sequences in one verify batch. Each
 %% item is `{Sampler, SeqId, Drafts}': `auto' (up to MaxDraft),
 %% `{auto, Cap}', `[]' (the next token alone, any sampler) or a list of
-%% tokens to verify (tests). The call must hold every sequence that
+%% tokens to verify (tests). An optional fourth item field supplies the token
+%% already sampled at prefill. The call must hold every sequence that
 %% needs a token: one it leaves out answers `{error, stale_logits}' on
 %% its next sample. Each item has its own sequence and its own sampler
 %% (badarg otherwise). A sequence that drafts needs a greedy sampler
@@ -660,7 +661,7 @@ mtp_step(Ctx, Sampler, Mtp, SeqId, MaxDraft) -> nif_mtp_step(Ctx, Sampler, Mtp, 
 -spec mtp_step_batch(
     context_ref(),
     mtp_ref(),
-    [{sampler_ref(), non_neg_integer(), auto | {auto, non_neg_integer()} | [token_id()]}],
+    [erllama_model_backend:mtp_batch_item(sampler_ref())],
     non_neg_integer()
 ) ->
     {ok, [{non_neg_integer(), [token_id()], 0 | 1, non_neg_integer(), non_neg_integer()}], map()}

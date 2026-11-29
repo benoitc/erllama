@@ -91,9 +91,12 @@ record_width(_, _, Widths) ->
 relative(Start, {Mega, Sec, Micro}) -> Mega * 1000000 + Sec + Micro / 1000000 - Start.
 
 phase(step, [_, Ops]) ->
-    case lists:usort([element(1, Op) || {_, Op} <- Ops]) of
+    case lists:usort([step_phase(Op) || {_, Op} <- Ops]) of
         [Type] -> Type;
         _ -> mixed_step
     end;
 phase(F, _) ->
     F.
+
+step_phase({prefill, _, _}) -> sampled_prefill;
+step_phase(Op) -> element(1, Op).

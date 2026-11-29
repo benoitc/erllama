@@ -55,6 +55,7 @@
 
 -export([mtp_batch/1, mtp_scheduler/1, server_bench/1, cache_multiturn/1]).
 -export([mtp_batch_repeated_sampler/1, mtp_batch_refusal_names_sequence/1]).
+-export([early_stream_http/1]).
 -export([expert_dispatch/1, expert_dispatch_tokens/1, expert_dispatch_http/1]).
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
@@ -107,6 +108,7 @@ all() ->
         expert_dispatch,
         expert_dispatch_tokens,
         expert_dispatch_http,
+        early_stream_http,
         prefill_sweep,
         quality_nll
     ].
@@ -994,6 +996,7 @@ mtp_batch(Config) ->
         Prompts = lists:zip(Seqs, [chat(S, G, T) || T <- dec_prompts()]),
         Ctx = peer:call(S, erllama_tp_mtp_bench, setup, [R0, Seqs], 600000),
         Call = fun(F, A) -> peer:call(S, erllama_tp_mtp_bench, F, [R0, Ctx | A], 3600000) end,
+        ok = Call(known_first_round, [Prompts]),
         _ = Call(ordinary, [Prompts, 16]),
         _ = Call(mtp, [Prompts, 16, #{}]),
         %% The checkpoint regression, one request alone in the cache: its
@@ -1236,6 +1239,13 @@ speculative(_) -> #{}.
 server_bench(Config) ->
     serving_bench(Config, baseline).
 
+early_stream_http(Config) ->
+    case os:getenv("ERLLAMA_TP_EARLY_STREAM") of
+        "0" -> serving_bench([{early_stream_token, false} | Config], early_stream);
+        "1" -> serving_bench([{early_stream_token, true} | Config], early_stream);
+        _ -> {skip, "set ERLLAMA_TP_EARLY_STREAM to 0 or 1"}
+    end.
+
 expert_dispatch_http(Config) ->
     serving_bench(Config, dispatch).
 
@@ -1245,6 +1255,8 @@ serving_bench(Config, Mode) ->
         case Mode of
             baseline ->
                 {[{ordinary, #{}}, Mtp], [1, 4], [1, 4], "erllama.bench.json", "first_text.json"};
+            early_stream ->
+                {[Mtp], [1, 4], [1, 4], "early_http.json", "early_first_text.json"};
             dispatch ->
                 {[Mtp], [1, 3, 4], [3], "dispatch_http.json", "dispatch_widths.json"}
         end,
@@ -1327,6 +1339,18 @@ serving_bench(Config, Mode) ->
                 ?assert(
                     lists:any(fun(#{rows := N, rounds := C}) -> N =:= 6 andalso C > 0 end, Widths)
                 );
+            early_stream ->
+                Expected = ?config(early_stream_token, Config),
+                [
+                    ?assertEqual(
+                        Expected,
+                        lists:any(
+                            fun(Span) -> maps:get(phase, Span) =:= sampled_prefill end, Spans
+                        )
+                    )
+                 || #{spans := Spans} <- FirstText
+                ],
+                check_early_stream(Config, S, Id, Expected);
             baseline ->
                 ok
         end,
@@ -1347,6 +1371,22 @@ serving_bench(Config, Mode) ->
         ],
         ct:pal("results: ~s", [OutFile])
     end).
+
+check_early_stream(Config, S, Id, Expected) ->
+    G = #{id => Id},
+    Opts = #{temperature => 0.0, speculative => #{type => mtp, n_max => 1}},
+    ok = erllama_tp_hosts:load_module(S, erllama_early_stream_check),
+    ok = peer:call(S, erllama_early_stream_check, cancel, [Id, Opts, Expected], 120000),
+    Tokens = [
+        begin
+            #{stats := #{generated := Ids, finish_reason := length}} =
+                run(S, G, chat(S, G, Prompt), ?TOKENS, Opts),
+            ?assertEqual(?TOKENS, length(Ids)),
+            Ids
+        end
+     || Prompt <- dec_prompts()
+    ],
+    write_profile(Config, "early_token_ids.json", Tokens).
 
 http_bench_cmd(Url, Id, Streams, Extra) ->
     lists:flatten(
@@ -1554,6 +1594,7 @@ serve(Config, COpts, Policy, Fun) ->
             #{
                 model_opts => model_opts(),
                 context_opts => COpts,
+                early_stream_token => proplists:get_value(early_stream_token, Config, false),
                 tp_call_timeout => 3600000,
                 draft_model => erllama_tp_hosts:home(P0, ?config(mtp, Config)),
                 draft_model_opts => #{load_mode => direct_io}

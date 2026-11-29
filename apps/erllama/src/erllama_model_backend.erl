@@ -26,6 +26,11 @@ the model any more.
 
 -type state() :: term().
 
+-export_type([mtp_batch_item/1]).
+-type mtp_drafts() :: auto | {auto, non_neg_integer()} | [erllama:token_id()].
+-type mtp_batch_item(Sampler) ::
+    {Sampler, seq_id(), mtp_drafts()} | {Sampler, seq_id(), mtp_drafts(), erllama:token_id()}.
+
 -callback init(Config :: map()) -> {ok, state()} | {error, term()}.
 
 -callback terminate(state()) -> ok.
@@ -264,6 +269,7 @@ the model any more.
 %% Optional. One MTP round for several sequences in one verify decode
 %% (see `erllama_nif:mtp_step_batch/4`). Each item is `{Sampler, Seq,
 %% Drafts}` with Drafts `auto`, `{auto, Cap}`, `[]` or a forced list.
+%% A fourth field carries the first token already sampled at prefill.
 %% The round must hold every sequence waiting for a token. A refusal
 %% before any decode names its sequence: `{not_greedy, Seq}` (a drafting
 %% sampler that is not greedy) or `{not_supported, Seq}` (logprobs).
@@ -272,7 +278,7 @@ the model any more.
 -callback mtp_step_batch(
     state(),
     SpecRef :: term(),
-    [{sampler_ref(), seq_id(), auto | {auto, non_neg_integer()} | [erllama:token_id()]}],
+    [mtp_batch_item(sampler_ref())],
     MaxDraft :: non_neg_integer()
 ) ->
     {ok,

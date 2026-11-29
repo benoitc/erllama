@@ -342,23 +342,18 @@ reset_seq_rm_last_calls() ->
 %% different prompts produce different streams and the same seq fed
 %% the same sampler keeps producing the same token (matching the
 %% prior single-seq stub semantics for cache-integration tests).
-%% Outer clause peels off the step_delay_ms hold (when configured),
-%% sleeps once, then recurses into the no-delay clause to keep the
-%% inner wedge dispatch unchanged. step_delay_ms = 0 (the default)
-%% short-circuits straight to the no-delay clause - no `timer:sleep(0)'
-%% in the cache/integration hot path.
-step(#stub{step_delay_ms = D} = S, Ops) when D > 0 ->
-    timer:sleep(D),
-    step(S#stub{step_delay_ms = 0}, Ops);
 step(S, Ops) ->
+    step_delay(S),
     ok = wait_while_held(),
     case take_wedge() of
         undefined ->
-            Results = [stub_step_op(Op, S) || Op <- Ops],
-            {ok, Results};
+            {ok, [stub_step_op(Op, S) || Op <- Ops]};
         Reason ->
             {error, Reason}
     end.
+
+step_delay(#stub{step_delay_ms = D}) when D > 0 -> timer:sleep(D);
+step_delay(_) -> ok.
 
 %% Test knob: a one-shot wedge armed by wedge_next_spec_step/1 fails
 %% the next speculative step; one armed by wedge_next_step/1 fails the
@@ -383,6 +378,10 @@ take_wedge() ->
             Reason
     end.
 
+stub_step_op({SeqId, {prefill, _Tokens, _Sampler}}, #stub{thinking_capable = true}) ->
+    {SeqId, prefilled};
+stub_step_op({SeqId, {prefill, _Tokens, Sampler}}, State) ->
+    stub_step_op({SeqId, {decode, Sampler}}, State);
 stub_step_op({SeqId, {prefill, _Tokens}}, _S) ->
     {SeqId, prefilled};
 stub_step_op({SeqId, {decode, Cursor}}, #stub{reply = R}) when is_tuple(R) ->
@@ -510,15 +509,13 @@ spec_step(_S, Sampler, SeqId, Draft) ->
 %% A batched MTP round. A sequence armed by refuse_mtp_seq/2 is refused
 %% as the NIF does, before anything runs: `not_greedy' when it drafts,
 %% `not_supported' whenever it joins.
-mtp_step_batch(#stub{step_delay_ms = D} = S, SpecRef, Items, MaxDraft) when D > 0 ->
-    timer:sleep(D),
-    mtp_step_batch(S#stub{step_delay_ms = 0}, SpecRef, Items, MaxDraft);
-mtp_step_batch(_S, _SpecRef, Items, MaxDraft) ->
+mtp_step_batch(S, _SpecRef, Items, MaxDraft) ->
+    step_delay(S),
     Refused = persistent_term:get({?MODULE, mtp_refuse}, #{}),
-    Caps = [{Sampler, Seq, mtp_cap(Drafts, MaxDraft)} || {Sampler, Seq, Drafts} <- Items],
+    Caps = [stub_mtp_item(Item, MaxDraft) || Item <- Items],
     Refusal = [
         {Reason, Seq}
-     || {_Sampler, Seq, Cap} <- Caps,
+     || {_, Seq, Cap, _} <- Caps,
         Reason <- [maps:get(Seq, Refused, none)],
         Reason =:= not_supported orelse (Reason =:= not_greedy andalso Cap > 0)
     ],
@@ -527,15 +524,21 @@ mtp_step_batch(_S, _SpecRef, Items, MaxDraft) ->
             record_mtp_call({refused, First}),
             {error, First};
         {[], undefined} ->
-            record_mtp_call({batch, [{Seq, Cap} || {_, Seq, Cap} <- Caps]}),
+            record_mtp_call({batch, [{Seq, Cap} || {_, Seq, Cap, _} <- Caps]}),
             Results = [
-                {Seq, lists:duplicate(Cap + 1, stub_token(Seq, Sampler)), 0, Cap, Cap}
-             || {Sampler, Seq, Cap} <- Caps
+                {Seq, [Known | lists:duplicate(Cap, stub_token(Seq, Sampler))], 0, Cap, Cap}
+             || {Sampler, Seq, Cap, Known} <- Caps
             ],
             {ok, Results, #{}};
         {[], Reason} ->
             {error, Reason}
     end.
+
+stub_mtp_item({Sampler, Seq, Drafts}, MaxDraft) ->
+    {Sampler, Seq, mtp_cap(Drafts, MaxDraft), stub_token(Seq, Sampler)};
+stub_mtp_item({Sampler, Seq, Drafts, Known}, MaxDraft) ->
+    record_mtp_call({prefill_token, Seq, Known}),
+    {Sampler, Seq, mtp_cap(Drafts, MaxDraft), Known}.
 
 mtp_cap(auto, MaxDraft) -> MaxDraft;
 mtp_cap({auto, Cap}, MaxDraft) -> min(Cap, MaxDraft);
@@ -590,14 +593,8 @@ media_prefill(#stub{media_caps = undefined}, _Prompt, _Media, _Opts) ->
     {error, no_mmproj};
 media_prefill(#stub{fail_media_prefill = true}, _Prompt, _Media, _Opts) ->
     {error, media_decode_failed};
-media_prefill(
-    #stub{media_n_pos = PerItem, step_delay_ms = D} = S, Prompt, Media, _Opts
-) ->
-    _ =
-        case D > 0 of
-            true -> timer:sleep(D);
-            false -> ok
-        end,
+media_prefill(#stub{media_n_pos = PerItem} = S, Prompt, Media, _Opts) ->
+    step_delay(S),
     TextTokens = length(tokenize(S, Prompt)),
     N = TextTokens + PerItem * length(Media),
     {ok, N, N}.

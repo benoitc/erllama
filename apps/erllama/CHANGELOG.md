@@ -6,6 +6,12 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- Tensor-parallel text streams can emit the first token at the end of prefill,
+  including requests that use MTP. Enable this with `early_stream_token => true`
+  when loading the model.
+
 ### Changed
 
 - Three concurrent GLM-5.3-Flash Q4_K requests with one MTP guess reached

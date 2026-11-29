@@ -445,7 +445,8 @@ Config map for `load_model/1,2`.
   vision / audio input (see the multimodal guide).
 - `policy`: cache policy overrides (`min_tokens`, `cold_min_tokens`, ...).
 - `early_stream_token`: opt in to sampling the first token at the end of
-  text prefill on the local llama.cpp backend. Applies to ordinary streams.
+  text prefill for local llama.cpp and tensor-parallel text streams,
+  including MTP streams.
   The next tick commits the token to KV before any checkpoint includes it.
 - `thinking_markers`: `#{start := binary(), 'end' := binary()}`.
 - `chat_template`: Jinja source that replaces the template stored in
