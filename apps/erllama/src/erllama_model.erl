@@ -1147,7 +1147,7 @@ build_init_data(ModelId, Config, Backend, BState) ->
         backend = Backend,
         backend_state = BState,
         early_stream =
-            Backend =:= erllama_model_llama andalso
+            lists:member(Backend, [erllama_model_llama, erllama_model_tp, erllama_model_stub]) andalso
                 maps:get(early_stream_token, Config, false) andalso
                 not maps:is_key(thinking_markers, Config) andalso
                 not maps:is_key(tp_rank, maps:get(model_opts, Config, #{})),
@@ -2774,12 +2774,16 @@ stream_step_op({prefill, Slice}, #req{
     prefill_cursor = Slice,
     cold_save_segments = Segs,
     mode = streaming,
-    spec = undefined,
+    spec = Spec,
     media = undefined,
     thinking = disabled,
     generated = [],
     sampler_ref = Ref
-}) when Segs =:= undefined; Segs =:= []; Segs =:= [{cold, []}]; Segs =:= [{agent_prefix, []}] ->
+}) when
+    (Spec =:= undefined orelse map_get(type, Spec) =:= mtp) andalso
+        (Segs =:= undefined orelse Segs =:= [] orelse
+            Segs =:= [{cold, []}] orelse Segs =:= [{agent_prefix, []}])
+->
     {prefill, Slice, Ref};
 stream_step_op(Op, _) ->
     Op.
@@ -3100,6 +3104,7 @@ maybe_spec_tick(#data{req_table = Tab} = Data) ->
         [
             #req{
                 spec = Cfg,
+                pending_first = undefined,
                 prefill_cursor = undefined,
                 sampler_ref = SRef,
                 generated = [_ | _]
@@ -3220,7 +3225,7 @@ maybe_mtp_batch_tick(#data{spec = {#{type := mtp, n_max := NMax}, SpecRef}} = Da
     of
         true ->
             Items = [
-                {R#req.sampler_ref, R#req.seq_id, mtp_batch_drafts(R, MaxDraft)}
+                mtp_batch_item(R, MaxDraft)
              || R <- lists:sort(fun(A, B) -> A#req.seq_id =< B#req.seq_id end, Active)
             ],
             {batch, Items, MaxDraft, SpecRef};
@@ -3230,8 +3235,6 @@ maybe_mtp_batch_tick(#data{spec = {#{type := mtp, n_max := NMax}, SpecRef}} = Da
 maybe_mtp_batch_tick(_Data) ->
     no.
 
-mtp_batch_ready(#req{pending_first = {_, _}}) ->
-    false;
 mtp_batch_ready(#req{media_state = pending}) ->
     false;
 mtp_batch_ready(#req{mtp_batch = false}) ->
@@ -3246,10 +3249,17 @@ mtp_batch_ready(_Req) ->
 %% A drafting request guesses up to as many tokens as it may still
 %% emit after the next one (so the committed tokens never pass its
 %% target); the others decode their next token alone.
-mtp_batch_drafts(#req{spec = undefined}, _MaxDraft) ->
+mtp_batch_item(#req{sampler_ref = Ref, seq_id = Seq, pending_first = undefined} = Req, MaxDraft) ->
+    {Ref, Seq, mtp_batch_drafts(Req, MaxDraft, 1)};
+mtp_batch_item(#req{sampler_ref = Ref, seq_id = Seq, pending_first = {Tok, _}} = Req, MaxDraft) ->
+    {Ref, Seq, mtp_batch_drafts(Req, MaxDraft, 0), Tok}.
+
+mtp_batch_drafts(#req{spec = undefined}, _, _) ->
     [];
-mtp_batch_drafts(Req, MaxDraft) ->
-    Cap = min(MaxDraft, Req#req.response_target - length(Req#req.generated) - 1),
+mtp_batch_drafts(#req{matched_stop = Stop}, _, _) when Stop =/= undefined ->
+    [];
+mtp_batch_drafts(Req, MaxDraft, NewTokens) ->
+    Cap = min(MaxDraft, Req#req.response_target - length(Req#req.generated) - NewTokens),
     case Cap >= 1 of
         true -> {auto, Cap};
         false -> []
@@ -3288,7 +3298,7 @@ run_mtp_batch_tick(Data, Items, MaxDraft, SpecRef) ->
         {error, Refused} when Refused =:= not_greedy; Refused =:= not_supported ->
             %% A backend that does not name the sequence: every request
             %% of the round goes on without drafts.
-            Seqs = [S || {_Sampler, S, _Drafts} <- Items],
+            Seqs = [element(2, Item) || Item <- Items],
             step_tick_ops(
                 lists:foldl(fun(S, D) -> refuse_mtp_batch(Refused, S, D) end, Data, Seqs)
             );
@@ -3338,9 +3348,12 @@ apply_spec_committed(SeqId, [Tok | Rest] = All, Eog, Data) ->
                     [] -> Eog;
                     _ -> 0
                 end,
-            Data1 = apply_step_results(
-                [{{SeqId, {decode, spec}}, {token, Tok, EogFlag}}], Data
-            ),
+            Result =
+                case Req#req.pending_first of
+                    undefined -> {token, Tok, EogFlag};
+                    {Tok, _} -> prefilled
+                end,
+            Data1 = apply_step_results([{{SeqId, {decode, spec}}, Result}], Data),
             apply_spec_committed(SeqId, Rest, Eog, Data1)
     end.
 

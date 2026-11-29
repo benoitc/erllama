@@ -8,8 +8,9 @@
 %% request's token and guess verified in one batch). Calls go to rank 0
 %% as the serving node's do (erllama_tp_rank:backend/3).
 -module(erllama_tp_mtp_bench).
+-include_lib("stdlib/include/assert.hrl").
 
--export([setup/2, ordinary/4, mtp/5]).
+-export([setup/2, ordinary/4, mtp/5, known_first_round/3]).
 
 %% The continuation compared after a restore: ?CONT greedy tokens, of
 %% which at least ?MIN_CLEAR with the live path's top token leading by
@@ -32,6 +33,49 @@ start(R0, #{samplers := Sm}, Prompts) ->
     {ok, _} = be(R0, step, [[{S, {prefill, P}} || {S, P} <- Prompts]]),
     {ok, First} = be(R0, step, [[{S, {decode, maps:get(S, Sm)}} || S <- Seqs]]),
     maps:from_list([{S, [T]} || {S, {token, T, _}} <- First]).
+
+%% Compare the same verify and continuation with all, some, or none of
+%% its rows sampled at prefill. A normal decode also checks the next row.
+known_first_round(R0, #{samplers := Sm, mtp := Mtp} = Ctx, Prompts) ->
+    Seqs = [Q || {Q, _} <- Prompts],
+    %% Live drafts can change across identical control rounds. Fix the guesses
+    %% as well as the prefill and batch shape when comparing the verify paths.
+    #{tokens := RefTokens} = ordinary(R0, Ctx, Prompts, 2),
+    Guesses = maps:map(fun(_, [_, Second]) -> [Second] end, RefTokens),
+    [Second] = maps:get(1, Guesses),
+    Wrong =
+        case Second of
+            0 -> 1;
+            _ -> 0
+        end,
+    Fixed = Guesses#{1 := [Wrong]},
+    Compare = fun(Early) ->
+        [ok = be(R0, seq_rm, [Q]) || Q <- Seqs],
+        Ops = [
+            {Q,
+                case lists:member(Q, Early) of
+                    true -> {prefill, P, maps:get(Q, Sm)};
+                    false -> {prefill, P}
+                end}
+         || {Q, P} <- Prompts
+        ],
+        {ok, Prefill} = be(R0, step, [Ops]),
+        Items = [
+            case Row of
+                prefilled -> {maps:get(Q, Sm), Q, maps:get(Q, Fixed)};
+                {token, T, _} -> {maps:get(Q, Sm), Q, maps:get(Q, Fixed), T}
+            end
+         || {Q, Row} <- Prefill
+        ],
+        {ok, Round, _} = be(R0, mtp_step_batch, [Mtp, Items, 1]),
+        {ok, Next} = be(R0, step, [[{Q, {decode, maps:get(Q, Sm)}} || Q <- Seqs]]),
+        {Round, Next}
+    end,
+    {Round, _} = Reference = Compare([]),
+    ?assertMatch({1, [_], 0, 0, 1}, lists:keyfind(1, 1, Round)),
+    ?assertMatch({0, [_, _], 0, 1, 1}, lists:keyfind(0, 1, Round)),
+    [?assertEqual(Reference, Compare(Early)) || Early <- [[], [hd(Seqs)], Seqs]],
+    ok.
 
 %% Ordinary co-batched decoding until every sequence has `Max' tokens.
 %% Returns the tokens, the wall time from the first decode, and each

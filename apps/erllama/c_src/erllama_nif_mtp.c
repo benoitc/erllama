@@ -573,6 +573,7 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
     }
     erllama_sampler_t *smp[ERLLAMA_MTP_MAX_SEQS];
     int32_t seqs[ERLLAMA_MTP_MAX_SEQS];
+    llama_token known[ERLLAMA_MTP_MAX_SEQS];
     int forced_n[ERLLAMA_MTP_MAX_SEQS];
     int cap[ERLLAMA_MTP_MAX_SEQS];
     llama_token forced[ERLLAMA_MTP_MAX_SEQS][ERLLAMA_MTP_MAX_DRAFT];
@@ -586,7 +587,7 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
             const ERL_NIF_TERM *t;
             int seq;
             if (!enif_get_list_cell(env, tail, &head, &tail) || !enif_get_tuple(env, head, &arity, &t) ||
-                arity != 3 || !enif_get_resource(env, t[0], SAMPLER_RT, (void **) &smp[i]) ||
+                (arity != 3 && arity != 4) || !enif_get_resource(env, t[0], SAMPLER_RT, (void **) &smp[i]) ||
                 !enif_get_int(env, t[1], &seq) || seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP) {
                 return enif_make_badarg(env);
             }
@@ -596,6 +597,10 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
                 }
             }
             seqs[i] = seq;
+            known[i] = -1;
+            if (arity == 4 && (!enif_get_int(env, t[3], &known[i]) || known[i] < 0)) {
+                return enif_make_badarg(env);
+            }
             forced_n[i] = -1;
             cap[i] = max_draft;
             {
@@ -644,6 +649,12 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
         return erllama_error(env, atom_batch_overflow);
     }
     unsigned int locked = 0;
+    for (unsigned int i = 0; i < n; i++) {
+        if (known[i] >= n_vocab) {
+            pthread_mutex_unlock(&c->mu);
+            return enif_make_badarg(env);
+        }
+    }
     ERL_NIF_TERM err = 0;
     for (; locked < n; locked++) {
         pthread_mutex_lock(&smp[locked]->mu);
@@ -693,7 +704,9 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
     for (unsigned int i = 0; i < n; i++) {
         int32_t li = c->per_seq[seqs[i]].last_logits_idx;
         pos[i] = c->per_seq[seqs[i]].next_pos;
-        k[i] = erllama_safe_sampler_sample(smp[i]->chain, c->ctx, li == ERLLAMA_LOGITS_LAST ? -1 : li);
+        /* A streaming prefill already advanced this sampler for its first token. */
+        k[i] = known[i] >= 0 ? known[i] :
+            erllama_safe_sampler_sample(smp[i]->chain, c->ctx, li == ERLLAMA_LOGITS_LAST ? -1 : li);
         if (k[i] < 0) {
             for (unsigned int j = 0; j < n; j++) {
                 c->per_seq[seqs[j]].last_logits_idx = -1;
@@ -714,25 +727,17 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
     const uint64_t t0 = mono_us();
     for (unsigned int i = 0; i < n; i++) {
         n_draft[i] = 0;
-        if (eog_k[i] || max_draft == 0) {
+        if (forced_n[i] >= 0 && forced_n[i] < cap[i]) {
+            cap[i] = forced_n[i];
+        }
+        if (eog_k[i] || cap[i] == 0) {
             continue;
         }
-        if (forced_n[i] >= 0) {
-            n_draft[i] = forced_n[i] < max_draft ? forced_n[i] : max_draft;
-        } else if (cap[i] == 0) {
-            continue;
-        }
-        if (forced_n[i] >= 0) {
-            for (int32_t j = 0; j < n_draft[i]; j++) {
-                draft[(size_t) i * ERLLAMA_MTP_MAX_DRAFT + (size_t) j] = forced[i][j];
-            }
-        } else {
-            dseqs[nd] = seqs[i];
-            dlast[nd] = k[i];
-            dpos[nd] = pos[i];
-            didx[nd] = (int32_t) i;
-            nd++;
-        }
+        dseqs[nd] = seqs[i];
+        dlast[nd] = k[i];
+        dpos[nd] = pos[i];
+        didx[nd] = (int32_t) i;
+        nd++;
     }
     if (nd > 0) {
         llama_token dout[ERLLAMA_MTP_MAX_SEQS * ERLLAMA_MTP_MAX_DRAFT];
@@ -741,8 +746,10 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
         for (int32_t d = 0; d < nd; d++) {
             const int32_t i = didx[d];
             n_draft[i] = dn[d] < cap[i] ? dn[d] : cap[i];
+            /* Even forced guesses need an active drafter for acceptance feedback. */
+            const llama_token *guesses = forced_n[i] >= 0 ? forced[i] : &dout[(size_t) d * (size_t) max_draft];
             for (int32_t j = 0; j < n_draft[i]; j++) {
-                draft[(size_t) i * ERLLAMA_MTP_MAX_DRAFT + (size_t) j] = dout[(size_t) d * (size_t) max_draft + (size_t) j];
+                draft[(size_t) i * ERLLAMA_MTP_MAX_DRAFT + (size_t) j] = guesses[j];
             }
         }
     }
