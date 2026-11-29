@@ -1,0 +1,39 @@
+arm,rank,kernel,calls,total_ns
+stock,0,"mul_mat_vec_q_moe<(ggml_type)12, (int)2, (bool)1>",24,4236672
+stock,0,"mul_mat_q_few<(ggml_type)12, (int)1, (int)1>",137,2785344
+stock,0,"mul_mat_vec_q_moe<(ggml_type)6, (int)2, (bool)0>",21,2041760
+stock,0,"mul_mat_q_few<(ggml_type)14, (int)1, (int)1>",1,574528
+stock,0,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)1>,144,363133
+stock,0,"mul_mat_vec_q_moe<(ggml_type)7, (int)2, (bool)0>",3,317408
+stock,0,"mul_mat_vec_q<(ggml_type)12, (int)6, (bool)0, (bool)0, (bool)0>",24,204576
+stock,0,"mul_mat_q_few<(ggml_type)13, (int)1, (int)1>",7,163072
+stock,0,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)0>,1,8288
+candidate,0,"mul_mat_q<(ggml_type)12, (int)8, (bool)0, (ggml_prec)30, (bool)1>",24,4317305
+candidate,0,"mul_mat_q_few<(ggml_type)12, (int)1, (int)1>",137,2791168
+candidate,0,"mul_mat_vec_q_moe<(ggml_type)6, (int)2, (bool)0>",21,1919232
+candidate,0,"mul_mat_q_few<(ggml_type)14, (int)1, (int)1>",1,576608
+candidate,0,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)1>,144,376889
+candidate,0,"mul_mat_vec_q_moe<(ggml_type)7, (int)2, (bool)0>",3,310400
+candidate,0,"mul_mat_vec_q<(ggml_type)12, (int)6, (bool)0, (bool)0, (bool)0>",24,206208
+candidate,0,"mul_mat_q_few<(ggml_type)13, (int)1, (int)1>",7,163968
+candidate,0,"quantize_mmq_q8_1<(mmq_q8_1_ds_layout)1, (bool)1>",24,29984
+candidate,0,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)0>,1,8288
+stock,1,"mul_mat_vec_q_moe<(ggml_type)12, (int)2, (bool)1>",24,4211136
+stock,1,"mul_mat_q_few<(ggml_type)12, (int)1, (int)1>",137,2776736
+stock,1,"mul_mat_vec_q_moe<(ggml_type)6, (int)2, (bool)0>",21,2041472
+stock,1,"mul_mat_q_few<(ggml_type)14, (int)1, (int)1>",1,581536
+stock,1,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)1>,144,336223
+stock,1,"mul_mat_vec_q_moe<(ggml_type)7, (int)2, (bool)0>",3,333856
+stock,1,"mul_mat_vec_q<(ggml_type)12, (int)6, (bool)0, (bool)0, (bool)0>",24,205280
+stock,1,"mul_mat_q_few<(ggml_type)13, (int)1, (int)1>",7,167232
+stock,1,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)0>,1,9792
+candidate,1,"mul_mat_q<(ggml_type)12, (int)8, (bool)0, (ggml_prec)30, (bool)1>",24,4313086
+candidate,1,"mul_mat_q_few<(ggml_type)12, (int)1, (int)1>",137,2769664
+candidate,1,"mul_mat_vec_q_moe<(ggml_type)6, (int)2, (bool)0>",21,1904416
+candidate,1,"mul_mat_q_few<(ggml_type)14, (int)1, (int)1>",1,578432
+candidate,1,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)1>,144,321950
+candidate,1,"mul_mat_vec_q_moe<(ggml_type)7, (int)2, (bool)0>",3,320096
+candidate,1,"mul_mat_vec_q<(ggml_type)12, (int)6, (bool)0, (bool)0, (bool)0>",24,204832
+candidate,1,"mul_mat_q_few<(ggml_type)13, (int)1, (int)1>",7,162784
+candidate,1,"quantize_mmq_q8_1<(mmq_q8_1_ds_layout)1, (bool)1>",24,29664
+candidate,1,quantize_mmq_few_q8_1<(mmq_q8_1_ds_layout)0>,1,6432

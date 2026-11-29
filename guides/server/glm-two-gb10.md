@@ -62,7 +62,11 @@ PR #128. To try that row on a build containing both changes, add
 `early_stream_token => true` beside `path` in the serving model entry.
 The example uses the original prompt order. On four users one guess achieved
 46.0 tokens/s against 44.0 for two guesses in a separate paired run.
-Use one guess as the starting point for this model. To qualify an expert
+Use one guess as the starting point for this model. A second two-GB10 test
+with Qwen1.5-MoE found no throughput gain from the five-row expert kernel
+cutoff at one, four or six users. [Qwen benchmark](https://github.com/benoitc/erllama/tree/main/bench/reports/2026-11-29-qwen-moe-dispatch)
+
+To qualify an expert
 kernel for wider use, try a second MoE with the same expert weight type on
 the same GPU. Keep its weights and prompts fixed. Compare the stock and
 candidate kernels at one and four concurrent requests, including greedy
