@@ -47,7 +47,7 @@ def body(model, prompt, thinking_off, extra):
     return json.dumps(b).encode()
 
 
-def one(url, model, prompt, thinking_off, extra, out, i):
+def one(url, model, prompt, thinking_off, extra, out, i, on_first_content=None):
     u = urllib.parse.urlparse(url)
     conn = http.client.HTTPConnection(u.hostname, u.port, timeout=1800)
     t0 = time.time()
@@ -79,6 +79,8 @@ def one(url, model, prompt, thinking_off, extra, out, i):
                 if c:
                     if rec["ttft"] is None:
                         rec["ttft"] = time.time() - t0
+                        if on_first_content is not None:
+                            on_first_content()
                     text.append(c)
                     rec["chunks"] += 1
                 if ch.get("finish_reason"):
