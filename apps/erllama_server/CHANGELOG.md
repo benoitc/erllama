@@ -6,6 +6,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Added
+
+- A split serving group can load a companion MTP head on rank 0 via
+  `group.draft_model`. See the [GLM recipe](../../guides/server/glm-two-gb10.md).
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

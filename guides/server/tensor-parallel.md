@@ -5,6 +5,9 @@ split across two GPUs. You run the same release three times. The serving node
 accepts chat requests and owns the group coordinator. Each rank loads its
 share of the model and exposes three HTTP probes.
 
+For GLM-5.3-Flash with multi-token prediction on two DGX Sparks, use the
+[GLM serving recipe](glm-two-gb10.md).
+
 ## Prepare the three roles
 
 This example runs on one machine with two CUDA GPUs and an erllama build with

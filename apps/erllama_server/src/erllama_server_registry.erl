@@ -501,7 +501,9 @@ decode_entry(
     Extra =
         case maps:find(<<"group">>, M) of
             {ok, Raw} ->
-                Group = atom_keys(Raw, [group_id, generation, world, coordinator, followers]),
+                Group = atom_keys(Raw, [
+                    group_id, generation, world, coordinator, followers, draft_model
+                ]),
                 {ok, Part} = erllama_server_group:entry(#{group => Group}, #{}),
                 Part;
             error ->

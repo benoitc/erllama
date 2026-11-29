@@ -48,7 +48,9 @@ with_peer(Name, Fun) ->
 exercise(Dir, Path, N0, N1) ->
     ok = application:set_env(erllama_server, data_dir, Dir),
     {ok, _} = application:ensure_all_started(erllama_server),
+    Head = unicode:characters_to_binary(filename:join(Dir, "mtp.gguf")),
     Group = #{
+        draft_model => Head,
         group_id => <<"g">>,
         generation => 1,
         world => 2,
@@ -58,7 +60,9 @@ exercise(Dir, Path, N0, N1) ->
     Id = <<"split:latest">>,
     Register = fun(G) -> erllama_server_api:register_model(Path, #{name => Id, group => G}) end,
     {error, invalid_group} = Register(Group#{coordinator := self()}),
-    {ok, #{group := Group}} = Register(Group),
+    {error, invalid_group} = Register(Group#{draft_model := <<"relative.gguf">>}),
+    {error, invalid_group} = Register(Group#{draft_model := false}),
+    {ok, #{group := Group}} = Register(Group#{draft_model := binary_to_list(Head)}),
     %% Exercise the persisted entry through a registry restart.
     ok = application:stop(erllama_server),
     {ok, _} = application:ensure_all_started(erllama_server),
@@ -70,6 +74,8 @@ exercise(Dir, Path, N0, N1) ->
     ok = erllama:unload(Id),
     C = form(1, Path, N0, N1),
     buffered(Spec),
+    #{hosted := #{draft_model := Head, draft_model_opts := #{load_mode := direct_io}}} =
+        erpc:call(N0, sys, get_state, [?MODULE]),
     true = erllama_server_models:group_loaded(Id, Group),
     false = erllama_server_models:group_loaded(Id, Group#{generation := 2}),
     {ok, #{run_id := Run}} = erllama_server_api:start_run(Spec#{opts := #{response_tokens => 128}}),
@@ -101,8 +107,10 @@ exercise(Dir, Path, N0, N1) ->
     [ok = erpc:call(N, application, stop, [erllama]) || N <- [N0, N1]],
     ok = erllama_tp_coordinator:stop(C),
     _ = form(2, Path, N0, N1),
-    {ok, #{status := ok}} = Register(Group#{generation := 2}),
+    {ok, #{status := ok}} = Register(maps:remove(draft_model, Group#{generation := 2})),
     buffered(Spec),
+    #{hosted := WithoutHead} = erpc:call(N0, sys, get_state, [?MODULE]),
+    ?assertNot(maps:is_key(draft_model, WithoutHead)),
     exit(erpc:call(N1, erlang, whereis, [?MODULE]), kill),
     wait(fun() ->
         {ok, Model} = erllama_server_api:model(Id),
@@ -120,6 +128,7 @@ form(Gen, Path, N0, N1) ->
                 generation => Gen,
                 coordinator => {tp_test, node()},
                 model_path => Path,
+                model_opts => #{load_mode => direct_io},
                 context_opts => #{n_ctx => 256}
             },
             ok = erpc:call(N, application, set_env, [erllama, tp_rank_driver, ?MODULE]),
@@ -170,8 +179,8 @@ load(P, Path, Opts) -> gen_server:call(P, {load, Path, Opts}).
 init(C) -> {ok, C}.
 handle_call({load, _, _}, _, C) ->
     {reply, ok, C};
-handle_call({hosting, {host, _, [{_, _}]}}, _, #{rank := 0} = C) ->
-    {reply, ok, C};
+handle_call({hosting, {host, Hosted, [{_, _}]}}, _, #{rank := 0} = C) ->
+    {reply, ok, C#{hosted => Hosted}};
 handle_call({hosting, {backend, extra_metadata, []}}, _, C) ->
     {reply, #{}, C};
 handle_call({hosting, {backend, sampler_new, [_]}}, _, C) ->
