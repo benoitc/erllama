@@ -5,7 +5,18 @@
 -export([entry/2, attach/2, init/0, bind/2, down/2, view/1, snapshot/1]).
 
 -spec entry(map(), map()) -> {ok, map()} | {error, invalid_group}.
+entry(#{group := #{draft_model := Draft} = G}, Entry) ->
+    maybe
+        {ok, Path} ?= draft_path(Draft),
+        {ok, #{group := Group} = E} ?= group_entry(maps:remove(draft_model, G), Entry),
+        {ok, E#{group := Group#{draft_model => Path}}}
+    end;
 entry(#{group := G}, Entry) ->
+    group_entry(G, Entry);
+entry(_, Entry) ->
+    {ok, Entry}.
+
+group_entry(G, Entry) ->
     case G of
         #{group_id := Id, generation := Gen, world := W, coordinator := C, followers := Fs} when
             map_size(G) =:= 5,
@@ -28,9 +39,22 @@ entry(#{group := G}, Entry) ->
             end;
         _ ->
             {error, invalid_group}
-    end;
-entry(_, Entry) ->
-    {ok, Entry}.
+    end.
+
+draft_path(Draft) ->
+    try unicode:characters_to_binary(Draft) of
+        Path when is_binary(Path) ->
+            case
+                filename:pathtype(Path) =:= absolute andalso binary:match(Path, <<0>>) =:= nomatch
+            of
+                true -> {ok, Path};
+                false -> {error, invalid_group}
+            end;
+        _ ->
+            {error, invalid_group}
+    catch
+        error:badarg -> {error, invalid_group}
+    end.
 
 name(A) when is_atom(A) -> atom_to_binary(A);
 name(B) when is_binary(B) ->
@@ -120,7 +144,14 @@ configure([{Worker, P, Desc} | Fs] = Ranks, #{group := G, path := Path} = Entry,
                 erllama_server_registry,
                 {bind_group, key(G), [Coord | [Pid || {Pid, _, _} <- Ranks]]}
             ),
-        {ok, Base#{
+        Hosted =
+            case G of
+                #{draft_model := Head} ->
+                    Base#{draft_model => Head, draft_model_opts => maps:with([load_mode], M)};
+                _ ->
+                    Base
+            end,
+        {ok, Hosted#{
             backend => erllama_model_tp,
             model_opts => M,
             context_opts => C,
