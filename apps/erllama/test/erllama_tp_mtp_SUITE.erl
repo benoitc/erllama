@@ -240,18 +240,9 @@ divergence_margin(Config) ->
         )
     end).
 
-%% Matching positions do not show that a rollback restored the right
-%% state. For the round deciding each prompt's first divergence from
-%% ordinary decoding, and the first rounds after a rejection: rebuild
-%% the exact prefix the live MTP run had before the round in a fresh
-%% group's context (one prefill), decode the same tokens in one batch
-%% with every row out, and compare every row with the live run's (its
-%% greedy choice and the logits of the live top 8). The batch shape and
-%% row are the live ones, so only the state the rounds before left can
-%% differ (and the prefix's own rounding: one prefill against rounds).
-%% Tolerances, set before the run: a fresh greedy choice may differ
-%% only where the live top two are within 0.5; the top-8 logits within
-%% 2.0 (the largest difference seen between batch shapes was 1.62).
+%% Replay the recorded batch widths and trims for an exact comparison. A second
+%% context sees only accepted inputs and never rolls back. Its different batch
+%% widths can perturb logits, so it uses the original numerical tolerances.
 rollback_state_matches(Config) ->
     Live = serve(Config, fun(S, G, R0) ->
         Prompts = [chat(S, G, T) || T <- dec_prompts()],
@@ -259,21 +250,15 @@ rollback_state_matches(Config) ->
         _ = run(S, G, hd(Prompts), 16, ?MTP),
         [live_rounds(S, G, R0, P) || P <- Prompts]
     end),
-    Checks = with_group(Config, ?COPTS, fun(G) ->
-        lists:append([[replay(G, P, B, T) || T <- Targets] || {P, B, Targets} <- Live])
-    end),
-    ct:pal(
-        "{why, after a rejection, position, row, live / fresh choice, live top-two margin, max |diff| over the live top 8}:~n~p",
-        [Checks]
-    ),
-    [
-        begin
-            ?assert(Diff =< 2.0),
-            ?assert(LiveTok =:= FreshTok orelse Margin =< 0.5)
-        end
-     || {_, _, _, _, {LiveTok, FreshTok}, Margin, Diff} <- Checks
-    ],
-    ?assert(lists:any(fun({_, After, _, _, _, _, _}) -> After end, Checks)).
+    with_group(Config, ?COPTS, fun(G) ->
+        lists:foreach(
+            fun({P, Generated, Rounds, Targets}) ->
+                ?assert(lists:any(fun({_, After, _, _}) -> After end, Targets)),
+                [check_replay(G, P, Generated, Rounds, Target) || Target <- Targets]
+            end,
+            Live
+        )
+    end).
 
 %% The prompt, the MTP run's tokens and the rounds to check: the one
 %% whose row chose the first token that differs from ordinary decoding,
@@ -302,22 +287,68 @@ live_rounds(S, G, R0, P) ->
         [{after_rejection, true, R, Acc} || {Prev, #{n_acc := Acc} = R} <- Indexed, Rejected(Prev)],
         3
     ),
-    {P, B, Div ++ After}.
+    {P, B, Rounds, Div ++ After}.
 
-replay(
-    G, P, B, {Why, AfterRej, #{pos := Pos, tokens := Toks, n_acc := Acc, rows := LiveRows}, Row}
-) ->
-    L = length(P),
-    %% The round's kept tokens are the MTP run's at its position.
-    ?assertEqual(lists:sublist(Toks, Acc + 1), lists:sublist(B, Pos - L + 1, Acc + 1)),
-    {_, ok} = op(G, {drop, 0}),
-    {_, {ok, _}} = op(G, {decode, 0, P ++ lists:sublist(B, Pos - L), false}),
-    {_, {ok, Bin}} = op(G, {decode, 0, Toks, true}),
-    Fresh = lists:nth(Row + 1, rows(Bin, length(Toks))),
+check_replay(G, Prompt, Generated, Rounds, {Why, _, Target, Row}) ->
+    #{pos := Pos, tokens := Verify, rows := LiveRows, n_acc := Accepted} = Target,
+    History = Prompt ++ Generated,
+    ?assertEqual(
+        lists:sublist(History, Pos + 1, Accepted + 1), lists:sublist(Verify, Accepted + 1)
+    ),
+    Prior = lists:takewhile(fun(#{pos := Start}) -> Start < Pos end, Rounds),
     Live = lists:nth(Row + 1, LiveRows),
-    [{LiveTok, V1}, {_, V2} | _] = Live,
-    Diff = lists:max([abs(V - logit(Fresh, Id)) || {Id, V} <- Live]),
-    {Why, AfterRej, Pos + Row, Row, {LiveTok, argmax(Fresh)}, V1 - V2, Diff}.
+    [{Winner, First}, {_, Second} | _] = Live,
+    Recorded = replay_row(G, recorded, Prompt, History, Prior, Target, Row),
+    ?assertEqual(Live, [{Id, logit(Recorded, Id)} || {Id, _} <- Live], {Why, Pos, Row}),
+    ?assertEqual(Winner, argmax(Recorded), {Why, Pos, Row}),
+    Kept = replay_row(G, committed, Prompt, History, Prior, Target, Row),
+    Diff = lists:max([abs(Value - logit(Kept, Id)) || {Id, Value} <- Live]),
+    ?assert(Diff =< 2.0, {Why, Pos, Row, Diff}),
+    ?assert(
+        Winner =:= argmax(Kept) orelse First - Second =< 0.5, {Why, Pos, Row, Winner, argmax(Kept)}
+    ).
+
+replay_row(G, Mode, Prompt, History, Prior, #{pos := Pos, tokens := Tokens}, Row) ->
+    {_, ok} = op(G, {drop, 0}),
+    {_, {ok, _}} = op(G, {decode, 0, Prompt, false}),
+    Next = lists:foldl(
+        fun(Round, Start) ->
+            replay_round(G, Mode, History, Round, Start)
+        end,
+        length(Prompt),
+        Prior
+    ),
+    replay_gap(G, History, Next, Pos),
+    {_, {ok, Bin}} = op(G, {decode, 0, Tokens, true}),
+    lists:nth(Row + 1, rows(Bin, length(Tokens))).
+
+replay_round(G, Mode, History, #{pos := Pos, tokens := Tokens, n_acc := Accepted}, Start) ->
+    replay_gap(G, History, Start, Pos),
+    Keep = Accepted + 1,
+    Kept = lists:sublist(Tokens, Keep),
+    ?assertEqual(lists:sublist(History, Pos + 1, Keep), Kept),
+    Inputs =
+        case Mode of
+            recorded -> Tokens;
+            committed -> Kept
+        end,
+    {_, {ok, _}} = op(G, {decode, 0, Inputs, true}),
+    Next = Pos + Keep,
+    case length(Inputs) > Keep of
+        true -> {_, ok} = op(G, {trim, 0, Next});
+        false -> ok
+    end,
+    ?assertEqual(Next - 1, element(2, op(G, {pos_max, 0}))),
+    Next.
+
+%% Ordinary steps between speculative rounds do not appear in the MTP trace.
+replay_gap(G, History, Start, Stop) ->
+    ?assert(Start =< Stop),
+    [
+        {_, {ok, _}} = op(G, {decode, 0, [Token], false})
+     || Token <- lists:sublist(History, Start + 1, Stop - Start)
+    ],
+    ok.
 
 %% Where the verify batch's time goes, in a fresh group, one sequence
 %% after a 100-token prompt: a 1-row decode, a 3-row one with the last

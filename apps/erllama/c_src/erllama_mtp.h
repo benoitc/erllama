@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "llama.h"
+#include "erllama_batch.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,7 +48,7 @@ void erllama_mtp_target_nextn(struct llama_context *tgt, int on);
  * its own context holds at or after each sequence's first position in
  * `b' (its draft steps, or a target that went back). A failure only
  * makes later drafts worse; it is counted, never fatal. */
-void erllama_mtp_process(struct erllama_mtp *m, const struct llama_batch *b);
+void erllama_mtp_process(struct erllama_mtp *m, const struct erllama_batch *b);
 
 /* Up to `n_max' tokens after `id_last' at position `pos0' of `seq'
  * (not yet decoded by the target) into `out'; how many. */

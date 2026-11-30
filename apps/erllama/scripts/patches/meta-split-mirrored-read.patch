@@ -25,7 +25,7 @@ diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
          name        = std::string("Meta(");
          description = std::string("Meta(");
          for (size_t i = 0; i < simple_devs.size(); i++) {
-@@ -212,6 +226,12 @@ static ggml_backend_dev_t ggml_backend_meta_dev_simple_dev(ggml_backend_dev_t me
+@@ -217,6 +231,12 @@ static ggml_backend_dev_t ggml_backend_meta_dev_simple_dev(ggml_backend_dev_t me
      return meta_dev_ctx->simple_devs[index];
  }
  
@@ -38,7 +38,7 @@ diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
  ggml_backend_dev_t ggml_backend_meta_device(
          ggml_backend_dev_t * devs, size_t n_devs, ggml_backend_meta_get_split_state_t get_split_state, void * get_split_state_ud) {
      GGML_ASSERT(n_devs <= GGML_BACKEND_META_MAX_DEVICES);
-@@ -1748,8 +1768,8 @@ static void ggml_backend_meta_buffer_get_tensor(ggml_backend_buffer_t buffer, co
+@@ -1765,8 +1785,8 @@ static void ggml_backend_meta_buffer_get_tensor(ggml_backend_buffer_t buffer, co
              GGML_ASSERT(offset_j == chunk_size_full);
          } break;
          case GGML_BACKEND_SPLIT_AXIS_MIRRORED: {
@@ -49,7 +49,7 @@ diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
              ggml_backend_tensor_get(simple_tensor, data, offset, size);
          } break;
          default: {
-@@ -2065,9 +2085,9 @@ static void ggml_backend_meta_get_tensor_async(ggml_backend_t backend, const ggm
+@@ -2082,9 +2102,9 @@ static void ggml_backend_meta_get_tensor_async(ggml_backend_t backend, const ggm
              GGML_ASSERT(offset_j == chunk_size_full);
          } break;
          case GGML_BACKEND_SPLIT_AXIS_MIRRORED: {

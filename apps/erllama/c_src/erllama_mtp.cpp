@@ -122,8 +122,8 @@ extern "C" void erllama_mtp_target_nextn(struct llama_context *tgt, int on) {
     }
 }
 
-extern "C" void erllama_mtp_process(struct erllama_mtp *m, const struct llama_batch *b) {
-    if (!m || !b || b->n_tokens <= 0 || !b->token) {
+extern "C" void erllama_mtp_process(struct erllama_mtp *m, const struct erllama_batch *b) {
+    if (!m || !b || b->n_tokens <= 0 || !b->rows) {
         return;
     }
     const uint64_t t0 = now_us();
@@ -131,15 +131,16 @@ extern "C" void erllama_mtp_process(struct erllama_mtp *m, const struct llama_ba
         std::fill(m->first_pos.begin(), m->first_pos.end(), -1);
         m->batch.clear();
         for (int32_t i = 0; i < b->n_tokens; i++) {
-            const llama_seq_id s = b->seq_id[i][0];
+            const auto &row = b->rows[i];
+            const llama_seq_id s = row.seq;
             if (s < 0 || (uint32_t) s >= m->n_seq) {
                 m->counters.process_failures++;
                 return;
             }
             if (m->first_pos[s] < 0) {
-                m->first_pos[s] = b->pos[i];
+                m->first_pos[s] = row.pos;
             }
-            m->batch.add(b->token[i], b->pos[i], s, b->logits[i] != 0);
+            m->batch.add(row.token, row.pos, s, row.output);
         }
         llama_memory_t mem = llama_get_memory(m->dft);
         for (uint32_t s = 0; s < m->n_seq; s++) {

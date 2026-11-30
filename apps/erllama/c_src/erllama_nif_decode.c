@@ -19,7 +19,7 @@
  *     -> {ok, [{SeqId, prefilled | {token, Token, Eog :: 0 | 1}}]}
  *      | {error, atom()}
  *
- * Each tick is exactly one llama_decode call that mixes prefill and
+ * Each tick is exactly one llama_process call that mixes prefill and
  * decode rows freely (SARATHI-style co-batching). Sample-then-decode
  * order matches nif_decode_one: each decode row samples from the
  * PRIOR tick's logits at `per_seq[seq_id].last_logits_idx` BEFORE
@@ -63,7 +63,7 @@ static void free_step_ops(erllama_step_op_t *ops, unsigned int n) {
  * Decoding a context of a tensor-parallel model
  *
  * A model split over a tensor-parallel rank (`tp_rank' load option)
- * runs on every rank of its group, and each llama_decode reaches the
+ * runs on every rank of its group, and each llama_process reaches the
  * same collectives on every rank. The serving rank's context has a sink
  * (`tp_sink'): every batch it decodes, and every KV change, is first
  * sent there as `{erllama_tp, Seq, Cmd}', and the other ranks apply the
@@ -74,17 +74,17 @@ static void free_step_ops(erllama_step_op_t *ops, unsigned int n) {
 
 /* A batch as `{decode, Bin}': n, then token, pos, seq_id, logits per
  * row, all native int32. */
-static ERL_NIF_TERM tp_batch_cmd(ErlNifEnv *menv, struct llama_batch *b) {
+static ERL_NIF_TERM tp_batch_cmd(ErlNifEnv *menv, struct erllama_batch *b) {
     ERL_NIF_TERM bin;
     int32_t *p = (int32_t *) enif_make_new_binary(
         menv, sizeof(int32_t) * (1 + 4 * (size_t) b->n_tokens), &bin);
     p[0] = b->n_tokens;
     for (int32_t i = 0; i < b->n_tokens; i++) {
         int32_t *row = p + 1 + 4 * (size_t) i;
-        row[0] = b->token[i];
-        row[1] = b->pos[i];
-        row[2] = b->seq_id[i][0];
-        row[3] = b->logits[i] ? 1 : 0;
+        row[0] = b->rows[i].token;
+        row[1] = b->rows[i].pos;
+        row[2] = b->rows[i].seq;
+        row[3] = b->rows[i].output ? 1 : 0;
     }
     return enif_make_tuple2(menv, enif_make_atom(menv, "decode"), bin);
 }
@@ -101,18 +101,12 @@ void erllama_tp_send(ErlNifEnv *env, erllama_context_t *c, ErlNifEnv *menv, ERL_
 
 /* A decode replaces every logits row: a seq it does not hold keeps an
  * index into rows that are gone. */
-void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct llama_batch *batch) {
+void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct erllama_batch *batch) {
     unsigned char held[ERLLAMA_N_SEQ_MAX_CAP] = {0};
-    if (!batch->n_seq_id || !batch->seq_id) {
-        /* llama_batch_get_one: every token is seq 0's. */
-        held[0] = 1;
-    }
-    for (int32_t i = 0; batch->n_seq_id && batch->seq_id && i < batch->n_tokens; i++) {
-        for (int32_t j = 0; j < batch->n_seq_id[i]; j++) {
-            const llama_seq_id s = batch->seq_id[i][j];
-            if (s >= 0 && s < ERLLAMA_N_SEQ_MAX_CAP) {
-                held[s] = 1;
-            }
+    for (int32_t i = 0; i < batch->n_tokens; ++i) {
+        llama_seq_id seq = batch->rows[i].seq;
+        if (seq >= 0 && seq < ERLLAMA_N_SEQ_MAX_CAP) {
+            held[seq] = 1;
         }
     }
     for (int s = 0; s < ERLLAMA_N_SEQ_MAX_CAP; s++) {
@@ -122,7 +116,7 @@ void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct llama_batch
     }
 }
 
-int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct llama_batch batch) {
+int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch) {
     void *tp = c->model_res ? c->model_res->tp_rank : NULL;
     if (tp && c->tp_sink_set) {
         ErlNifEnv *menv = enif_alloc_env();
@@ -141,7 +135,7 @@ int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct llama_batch 
     (void) erllama_ctx_vocab(c, &n_vocab);
     size_t n_out = 0;
     for (int32_t i = 0; i < batch.n_tokens; i++) {
-        n_out += batch.logits[i] ? 1 : 0;
+        n_out += batch.rows[i].output ? 1 : 0;
     }
     float *logits = erllama_safe_get_logits(c->ctx);
     if (n_out == 0) {
@@ -286,7 +280,7 @@ ERL_NIF_TERM nif_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
 
     /* Pre-sample: read each decode row's next token from the PRIOR
      * tick's logits (still in ctx because we haven't called
-     * llama_decode yet in this tick). */
+     * llama_process yet in this tick). */
     for (unsigned int i = 0; i < n_ops; i++) {
         if (ops[i].is_prefill) continue;
         int seq_id = ops[i].seq_id;
@@ -331,25 +325,15 @@ ERL_NIF_TERM nif_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     }
     int32_t total = (int32_t) total64;
 
-    /* Build the batch. The vendored llama_batch API exposes
-     * llama_batch_init + llama_batch_free but no llama_batch_add
-     * helper — fields are public POD and we fill them manually.
-     * llama_batch_init allocates the arrays with size = total and
-     * each seq_id[i] pointing to an array of length 1 (n_seq_max=1
-     * argument). */
-    struct llama_batch batch = erllama_safe_batch_init(total, 0, 1);
-    if (!batch.token || !batch.pos || !batch.n_seq_id ||
-        !batch.seq_id || !batch.logits) {
-        erllama_safe_batch_free(batch);
+    struct erllama_batch batch = erllama_batch_init(total);
+    if (!batch.rows) {
         pthread_mutex_unlock(&c->mu);
         free_step_ops(ops, n_ops);
         return erllama_error(env, atom_oom);
     }
-    batch.n_tokens = 0;
-
     int32_t *last_logits_idx_new = enif_alloc(sizeof(int32_t) * n_ops);
     if (!last_logits_idx_new) {
-        erllama_safe_batch_free(batch);
+        erllama_batch_free(batch);
         pthread_mutex_unlock(&c->mu);
         free_step_ops(ops, n_ops);
         return erllama_error(env, atom_oom);
@@ -363,11 +347,10 @@ ERL_NIF_TERM nif_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
             int32_t row = batch.n_tokens;
             llama_token tok =
                 ops[i].is_prefill ? ops[i].prefill_tokens[j] : ops[i].sampled;
-            batch.token[row]    = tok;
-            batch.pos[row]      = start_pos + (llama_pos) j;
-            batch.n_seq_id[row] = 1;
-            batch.seq_id[row][0] = (llama_seq_id) seq_id;
-            batch.logits[row]   = (j == slice_n - 1) ? (int8_t) 1 : (int8_t) 0;
+            batch.rows[row] = (struct erllama_batch_row) {
+                tok,
+                start_pos + (llama_pos) j, (llama_seq_id) seq_id, j == slice_n - 1
+            };
             if (j == slice_n - 1) {
                 last_logits_idx_new[i] = row;
             }
@@ -378,7 +361,7 @@ ERL_NIF_TERM nif_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     arm_decode(c);
     int dr = erllama_ctx_decode(env, c, batch);
     if (dr != 0) {
-        erllama_safe_batch_free(batch);
+        erllama_batch_free(batch);
         enif_free(last_logits_idx_new);
         c->decode_ready = 0;
         ERL_NIF_TERM why =
@@ -403,7 +386,7 @@ ERL_NIF_TERM nif_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     }
     c->decode_ready = 1;
 
-    erllama_safe_batch_free(batch);
+    erllama_batch_free(batch);
     enif_free(last_logits_idx_new);
     pthread_mutex_unlock(&c->mu);
 
@@ -478,7 +461,7 @@ ERL_NIF_TERM nif_prefill(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         return erllama_error(env, atom_released);
     }
     /* Validate token IDs against the model vocab before handing them
-     * to llama_decode; fail closed when the vocab lookup gave no
+     * to llama_process; fail closed when the vocab lookup gave no
      * usable size (see erllama_first_oob_token). */
     int32_t n_vocab = 0;
     erllama_ctx_vocab(c, &n_vocab);
@@ -492,7 +475,7 @@ ERL_NIF_TERM nif_prefill(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         enif_free(tokens);
         return erllama_error(env, atom_invalid_token);
     }
-    /* Bounds-check against the live context. llama_decode dereferences
+    /* Bounds-check against the live context. llama_process dereferences
      * past the KV slab when n_tokens >= n_ctx, and is undefined when
      * n_tokens > n_batch -- both produce SIGSEGV under real load. */
     uint32_t n_ctx = erllama_safe_n_ctx(c->ctx);
@@ -512,8 +495,14 @@ ERL_NIF_TERM nif_prefill(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         enif_free(tokens);
         return erllama_error(env, atom_batch_overflow);
     }
-    struct llama_batch batch = erllama_safe_batch_get_one(tokens, n);
+    struct erllama_batch batch = erllama_safe_batch_seq0(c->ctx, tokens, n, false);
+    if (!batch.rows) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(tokens);
+        return erllama_error(env, atom_oom);
+    }
     int dr = erllama_ctx_decode(env, c, batch);
+    erllama_batch_free(batch);
     if (dr == 0) c->decode_ready = 1;
     pthread_mutex_unlock(&c->mu);
     enif_free(tokens);
@@ -577,9 +566,14 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     int eog = vocab ? erllama_safe_vocab_is_eog(vocab, tok) : 0;
 
     llama_token tok_buf = tok;
-    struct llama_batch batch = erllama_safe_batch_get_one(&tok_buf, 1);
+    struct erllama_batch batch = erllama_safe_batch_seq0(c->ctx, &tok_buf, 1, false);
+    if (!batch.rows) {
+        pthread_mutex_unlock(&c->mu);
+        return erllama_error(env, atom_oom);
+    }
     arm_decode(c);
     int rc = erllama_ctx_decode(env, c, batch);
+    erllama_batch_free(batch);
     if (rc == 0) c->decode_ready = 1;
     else c->decode_ready = 0;
     ERL_NIF_TERM why = atom_ok;
@@ -604,7 +598,7 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
  * Falls back to llama_get_embeddings (last-token) for models whose
  * pooling_type is NONE. The context must have been opened with
  * embeddings = true at new_context/2 time, otherwise the underlying
- * llama_decode allocates causal-LM logits buffers and the
+ * llama_process allocates causal-LM logits buffers and the
  * embeddings reads return NULL.
  */
 ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
@@ -651,7 +645,7 @@ ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
         return erllama_error(env, atom_embed_failed);
     }
     /* Bounds-check before touching context state. Same SIGSEGV path
-     * as nif_prefill: llama_decode walks past the KV slab when
+     * as nif_prefill: llama_process walks past the KV slab when
      * n_tokens >= n_ctx, undefined when n_tokens > n_batch. */
     uint32_t n_ctx = erllama_safe_n_ctx(c->ctx);
     uint32_t n_batch = erllama_safe_n_batch(c->ctx);
@@ -682,9 +676,15 @@ ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
         return erllama_error(env, atom_exception);
     }
 
-    struct llama_batch batch = erllama_safe_batch_get_one(tokens, n);
+    struct erllama_batch batch = erllama_safe_batch_seq0(c->ctx, tokens, n, true);
+    if (!batch.rows) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(tokens);
+        return erllama_error(env, atom_oom);
+    }
     arm_decode(c);
     int dr = erllama_safe_decode(c->ctx, batch);
+    erllama_batch_free(batch);
     if (dr == ERLLAMA_DECODE_EXC_SENTINEL) {
         pthread_mutex_unlock(&c->mu);
         enif_free(tokens);
@@ -876,7 +876,7 @@ ERL_NIF_TERM nif_forward_with_argmax(ErlNifEnv *env, int argc,
  *
  * The caller must be the sole active request on the context: the
  * per-op decodes invalidate every other sequence's last_logits_idx
- * implicitly (the logits buffer belongs to the last llama_decode).
+ * implicitly (the logits buffer belongs to the last llama_process).
  * The scheduler only issues spec ticks when exactly one request is
  * active.
  * ========================================================================= */
@@ -886,23 +886,13 @@ ERL_NIF_TERM nif_forward_with_argmax(ErlNifEnv *env, int argc,
  * Caller holds c->mu. */
 static int spec_decode_single(erllama_context_t *c, llama_token tok,
                               int32_t pos, int seq_id) {
-    struct llama_batch b = erllama_safe_batch_init(1, 0, 1);
-    if (!b.token || !b.pos || !b.n_seq_id || !b.seq_id || !b.logits) {
-        erllama_safe_batch_free(b);
-        return ERLLAMA_DECODE_EXC_SENTINEL;
-    }
-    b.n_tokens = 1;
-    b.token[0] = tok;
-    b.pos[0] = pos;
-    b.n_seq_id[0] = 1;
-    b.seq_id[0][0] = (llama_seq_id) seq_id;
-    b.logits[0] = 1;
+    struct erllama_batch_row row = {tok, pos, (llama_seq_id) seq_id, true};
+    struct erllama_batch b = {1, &row};
     arm_decode(c);
     int rc = erllama_safe_decode(c->ctx, b);
     if (rc == 0) {
         erllama_ctx_stale_other_rows(c, &b);
     }
-    erllama_safe_batch_free(b);
     return rc;
 }
 
@@ -1042,10 +1032,8 @@ ERL_NIF_TERM nif_spec_step(ErlNifEnv *env, int argc,
     } else {
         /* Draft hit: decode all m draft rows in one batch, logits on
          * every row so each position can be verified by sampling. */
-        struct llama_batch batch = erllama_safe_batch_init(m, 0, 1);
-        if (!batch.token || !batch.pos || !batch.n_seq_id ||
-            !batch.seq_id || !batch.logits) {
-            erllama_safe_batch_free(batch);
+        struct erllama_batch batch = erllama_batch_init(m);
+        if (!batch.rows) {
             pthread_mutex_unlock(&s->mu);
             pthread_mutex_unlock(&c->mu);
             enif_free(draft);
@@ -1053,16 +1041,12 @@ ERL_NIF_TERM nif_spec_step(ErlNifEnv *env, int argc,
             return erllama_error(env, atom_oom);
         }
         for (int32_t j = 0; j < m; j++) {
-            batch.token[j] = draft[j];
-            batch.pos[j] = next_pos + j;
-            batch.n_seq_id[j] = 1;
-            batch.seq_id[j][0] = (llama_seq_id) seq_id;
-            batch.logits[j] = 1;
+            batch.rows[j] = (struct erllama_batch_row) {draft[j], next_pos + j, (llama_seq_id) seq_id, true};
         }
         batch.n_tokens = m;
         arm_decode(c);
         int dr = erllama_safe_decode(c->ctx, batch);
-        erllama_safe_batch_free(batch);
+        erllama_batch_free(batch);
         if (dr != 0) {
             ERL_NIF_TERM why = (dr == ERLLAMA_DECODE_EXC_SENTINEL)
                                    ? atom_exception
@@ -1199,7 +1183,7 @@ ERL_NIF_TERM nif_spec_step(ErlNifEnv *env, int argc,
  *
  * Evaluates the whole rendered prompt (text plus one <__media__>
  * marker per media item) into the sequence in one call: libmtmd
- * decodes the media, tokenizes into chunks, and runs a llama_decode
+ * decodes the media, tokenizes into chunks, and runs a llama_process
  * per chunk with logits on the final position. NPos is the number
  * of KV positions consumed (on M-RoPE models this differs from
  * NTokens). On success the seq is decode-ready and the next
@@ -1451,22 +1435,18 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
             pthread_mutex_unlock(&c->mu);
             return enif_make_badarg(env);
         }
-        struct llama_batch batch = erllama_safe_batch_init(n, 0, 1);
-        if (!batch.token) {
+        struct erllama_batch batch = erllama_batch_init(n);
+        if (!batch.rows) {
             pthread_mutex_unlock(&c->mu);
             return erllama_error(env, atom_oom);
         }
         for (int32_t i = 0; i < n; i++) {
             const int32_t *row = p + 1 + 4 * (size_t) i;
-            batch.token[i] = row[0];
-            batch.pos[i] = row[1];
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = row[2];
-            batch.logits[i] = (int8_t) row[3];
+            batch.rows[i] = (struct erllama_batch_row) {row[0], row[1], row[2], row[3] != 0};
         }
         batch.n_tokens = n;
         rc = erllama_ctx_decode(env, c, batch);
-        erllama_safe_batch_free(batch);
+        erllama_batch_free(batch);
     } else if (strcmp(op, "seq_rm") == 0 && arity == 4) {
         int seq, p0, p1;
         if (!enif_get_int(env, cmd[1], &seq) || !enif_get_int(env, cmd[2], &p0) ||
@@ -1622,7 +1602,7 @@ ERL_NIF_TERM nif_tp_nll(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
  * sequence, returning the logits of every row of the batch (AllRows)
  * or of the last one, summed over the group (every rank makes the same
  * call). Positions continue the sequence. Used to verify a draft on a
- * spare sequence. DecodeUs: llama_decode until this rank holds the
+ * spare sequence. DecodeUs: llama_process until this rank holds the
  * logits (its share of the compute and the collectives inside the
  * graph); ReduceUs: summing the logits over the group through host
  * buffers.

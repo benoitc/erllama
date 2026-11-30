@@ -19,6 +19,8 @@
 extern "C" {
 #endif
 
+struct llama_context;
+
 /* Registers the projector resource type; caches its pointer inside
  * the C++ TU and exports it below. Returns 0 on success. */
 int mtmd_nif_load(ErlNifEnv *env);
@@ -61,7 +63,7 @@ void erllama_mtmd_unlock(void *res);
  *   -1 media decode failed (bad bytes / unsupported format)
  *   -2 marker count != media count
  *   -3 media preprocessing failed
- *   -4 evaluation (llama_decode / encode) failed
+ *   -4 evaluation (llama_process) failed
  *   -5 allocation failure or C++ exception
  *   -6 prompt + media exceed the context size
  */
