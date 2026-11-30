@@ -175,8 +175,11 @@ one_gpu_four_streams(Config) ->
         ),
         G = #{id => Id},
         Prompts = four_prompts(P, G),
-        Solo = [run(P, G, Pr, 32) || Pr <- Prompts],
-        Many = [maps:get(runs, run_many(P, G, Prompts, 32, {none, 0})) || _ <- [1, 2]],
+        Solo = [run(P, G, Pr, 32, #{ignore_eos => true}) || Pr <- Prompts],
+        Many = [
+            maps:get(runs, run_many(P, G, Prompts, 32, {none, 0}, #{ignore_eos => true}))
+         || _ <- [1, 2]
+        ],
         report_batching("one GB10", Solo, Many)
     after
         catch peer:stop(P)
@@ -189,15 +192,15 @@ one_gpu_four_streams(Config) ->
 four_streams(Config) ->
     serve_glm(Config, fun(S, G) ->
         Prompts = four_prompts(S, G),
-        Solo = [run(S, G, P, 32) || P <- Prompts],
+        Solo = [run(S, G, P, 32, #{ignore_eos => true}) || P <- Prompts],
         [?assertMatch(#{tokens := 32}, R) || R <- Solo],
-        [M1, M2] = [run_many(S, G, Prompts, 32, {none, 0}) || _ <- [1, 2]],
+        [M1, M2] = [run_many(S, G, Prompts, 32, {none, 0}, #{ignore_eos => true}) || _ <- [1, 2]],
         ct:pal("four at once: ~.1f tokens/s over ~.1f ms", [
             maps:get(tokens, M1) / maps:get(wall_ms, M1) * 1000, maps:get(wall_ms, M1)
         ]),
         report_batching("split over two GB10s", Solo, [maps:get(runs, M1), maps:get(runs, M2)]),
         %% A cancel midway: the request ends cancelled, the others finish.
-        Cut = maps:get(runs, run_many(S, G, Prompts, 32, {2, 8})),
+        Cut = maps:get(runs, run_many(S, G, Prompts, 32, {2, 8}, #{ignore_eos => true})),
         ?assertMatch(#{ended := cancelled, tokens := 8}, lists:nth(2, Cut)),
         [?assertMatch(#{tokens := 32}, lists:nth(I, Cut)) || I <- [1, 3, 4]]
     end).
@@ -380,11 +383,17 @@ model(Var) ->
         M -> M
     end.
 
-run(S, #{id := Id}, Prompt, Max) ->
-    peer:call(S, erllama_tp_stream, run, [Id, Prompt, Max, infinity], 3600000).
+run(S, G, Prompt, Max) ->
+    run(S, G, Prompt, Max, #{}).
 
-run_many(S, #{id := Id}, Prompts, Max, Cancel) ->
-    peer:call(S, erllama_tp_stream, run_many, [Id, Prompts, Max, Cancel], 3600000).
+run(S, #{id := Id}, Prompt, Max, Opts) ->
+    peer:call(S, erllama_tp_stream, run, [Id, Prompt, Max, infinity, Opts], 3600000).
+
+run_many(S, G, Prompts, Max, Cancel) ->
+    run_many(S, G, Prompts, Max, Cancel, #{}).
+
+run_many(S, #{id := Id}, Prompts, Max, Cancel, Opts) ->
+    peer:call(S, erllama_tp_stream, run_many, [Id, Prompts, Max, Cancel, Opts], 3600000).
 
 %% Every rank makes the call; they must agree, and rank 0's is returned.
 all_ranks(Ranks, Fn, Args) ->

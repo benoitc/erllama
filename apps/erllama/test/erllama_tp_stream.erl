@@ -5,7 +5,7 @@
 %% node: stream one request through erllama and time it.
 -module(erllama_tp_stream).
 
--export([run/4, run/5, run_with/5, run_many/4, chat_tokens/2, kill/2]).
+-export([run/4, run/5, run_with/5, run_many/4, run_many/5, chat_tokens/2, kill/2]).
 
 %% Stream `Prompt' on `Model' (greedy, at most `Max' tokens); cancel
 %% after `CancelAfter' tokens (`infinity' to let it finish). Returns the
@@ -85,7 +85,10 @@ kill(RankPid, _Ref) -> erllama_tp_rank:kill(RankPid).
 %% tokens each); the one at index `CancelIdx' (1-based, or `none') is
 %% cancelled after `CancelAfter' tokens. Returns each stream's result as
 %% run/4 does, in order, and the wall time and total tokens.
-run_many(Model, Prompts, Max, {CancelIdx, CancelAfter}) ->
+run_many(Model, Prompts, Max, Cancel) ->
+    run_many(Model, Prompts, Max, Cancel, #{}).
+
+run_many(Model, Prompts, Max, {CancelIdx, CancelAfter}, Opts) ->
     Self = self(),
     T0 = erlang:monotonic_time(microsecond),
     Pids = [
@@ -95,7 +98,7 @@ run_many(Model, Prompts, Max, {CancelIdx, CancelAfter}) ->
                     CancelIdx -> CancelAfter;
                     _ -> infinity
                 end,
-            Self ! {self(), run(Model, P, Max, After)}
+            Self ! {self(), run(Model, P, Max, After, Opts)}
         end)
      || {I, P} <- lists:enumerate(Prompts)
     ],

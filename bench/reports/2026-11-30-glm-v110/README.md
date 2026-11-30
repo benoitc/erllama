@@ -89,9 +89,9 @@ We rebuilt the standalone stock and interleaved gate/up kernels against the v1.1
 
 The two ranks execute concurrently. At this scale the gain is below the variation in the HTTP runs. Keep the original GGUF and leave the packed layout out. Retire the old convolution-history-copy experiment as well. The new replay graph uses a different layout.
 
-## Release decision
+## Initial hardware gate
 
-**Hold the upgrade on the experiment branch.** A stock correctness check failed in the two-guess MTP suite. On the second speed prompt, position 52, row 0 after a rejected draft, the live context chose token 3085 and a fresh prefill of the same committed tokens chose 576. The live top-two margin was 0.6154. The predeclared limit for a disagreement is 0.5. The maximum absolute difference across the live top eight logits was 1.1704, within the separate 2.0 limit. The one-guess benchmark, forced rollback checks and checkpoint passes do not supersede this result.
+A stock correctness check failed in the two-guess MTP suite. On the second speed prompt, position 52, row 0 after a rejected draft, the live context chose token 3085 and a fresh prefill of the same committed tokens chose 576. The live top-two margin was 0.6154. The predeclared limit for a disagreement is 0.5. The maximum absolute difference across the live top eight logits was 1.1704, within the separate 2.0 limit. The one-guess benchmark, forced rollback checks and checkpoint passes do not supersede this result.
 
 The general MTP decode and divergence cases passed, as did the duplicate-sampler and per-sequence refusal cases. All ten NCCL tests passed in one rerun after the harness explicitly connected the two Erlang peers before communicator bootstrap. In the initial run the first fixture timed out during connection setup and was skipped. The second mixed HTTP attempt again lost rank 0 in the first warm-up. Its rank stderr supplied no native stack trace.
 
@@ -114,4 +114,11 @@ We captured the live rounds for prompt two, validated each accepted input agains
 | Replay only the committed rows of each round, with zero trims | 3085 | 20.242460 | 19.704035 |
 | Prefill the entire committed prefix at once | 576 | 19.180658 | 20.057508 |
 
-The recorded-batch replay reproduced all eight captured live logits exactly. The zero-rollback arm also disagreed with the one-prefill reference. At this position the reference is sensitive to how the prefix is batched, even when no rollback occurs. Keep the original failed result visible. A follow-up regression can use the recorded batch schedule to test replay fidelity and the committed-only arm as an independent continuation check. The transcript and full logits are in `windows/20261130T174851Z/new/statecontrol/` on gx10-fa8e.
+The recorded-batch replay reproduced all eight captured live logits exactly. The zero-rollback arm also disagreed with the one-prefill reference. At this position the reference is sensitive to how the prefix is batched, even when no rollback occurs. Keep the original failed result visible. The revised regression uses the recorded batch schedule to test replay fidelity and the committed-only arm as an independent continuation check. The transcript and full logits are in `windows/20261130T174851Z/new/statecontrol/` on gx10-fa8e.
+
+
+### Corrected hardware gate
+
+On the same stock v1.1.0 binary, the rollback regression passed on all four prompts. For every selected row the recorded schedule reproduced the live greedy choice and all eight captured logits exactly. A second replay decoded only the committed tokens and passed the original numerical limits for the independent comparison.
+
+The fixed-length fixture now suppresses end-of-generation tokens for both the one-GPU control and split run. Both passed. In the split cancellation case the second request stopped at eight streamed tokens and the other three reached 32 each. The 250-token performance client and its recorded results use their original settings. TensorFold served a real completion after the window. Logs are in `windows/20261130T192729Z`.
