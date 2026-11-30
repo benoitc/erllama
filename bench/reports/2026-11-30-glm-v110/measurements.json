@@ -150,5 +150,44 @@
       "after_stock": "bbbd2d46353fc8c0fc9d6c30baa3d6588d85ede3b63c4f00dc61dec37a5bb6ac",
       "after_mixed": "49d1f4fcfce568c43089579adc592781653387226de46f52fc517ba5caf61b21"
     }
+  },
+  "regressions": {
+    "stock_fixed_v110_vs_v100": {
+      "matches": 978,
+      "total": 1000
+    },
+    "experimental_mixed_vs_stock_v110": {
+      "matches": 978,
+      "total": 1000,
+      "recurrent_digests_equal": 0,
+      "recurrent_digests_total": 8,
+      "http_warmup": "rank_0_lost_twice",
+      "continuation": "too_few_clear_tokens"
+    },
+    "mtp_rollback_state_matches": {
+      "position": 52,
+      "row": 0,
+      "prompt": 2,
+      "margin_limit": 0.5,
+      "logits_difference_limit": 2,
+      "v100": {
+        "live": 3085,
+        "fresh": 576,
+        "margin": 1.0014896392822266,
+        "max_difference": 1.114126205444336
+      },
+      "v110": {
+        "live": 3085,
+        "fresh": 576,
+        "margin": 0.6153831481933594,
+        "max_difference": 1.170395851135254
+      }
+    },
+    "glm_four_streams": {
+      "failed_at": "solo control",
+      "tokens": 7,
+      "expected": 32,
+      "finish_reason": "stop"
+    }
   }
 }

@@ -88,3 +88,30 @@ We rebuilt the standalone stock and interleaved gate/up kernels against the v1.1
 | 1 | 1.1527 | 1.1474 | 16/16 | 0.46% | 0.22 ms |
 
 The two ranks execute concurrently. At this scale the gain is below the variation in the HTTP runs. Keep the original GGUF and leave the packed layout out. Retire the old convolution-history-copy experiment as well. The new replay graph uses a different layout.
+
+## Release decision
+
+**Hold the upgrade on the experiment branch.** A stock correctness check failed in the two-guess MTP suite. On the second speed prompt, position 52, row 0 after a rejected draft, the live context chose token 3085 and a fresh prefill of the same committed tokens chose 576. The live top-two margin was 0.6154. The predeclared limit for a disagreement is 0.5. The maximum absolute difference across the live top eight logits was 1.1704, within the separate 2.0 limit. The one-guess benchmark, forced rollback checks and checkpoint passes do not supersede this result.
+
+The general MTP decode and divergence cases passed, as did the duplicate-sampler and per-sequence refusal cases. All ten NCCL tests passed in one rerun after the harness explicitly connected the two Erlang peers before communicator bootstrap. In the initial run the first fixture timed out during connection setup and was skipped. The second mixed HTTP attempt again lost rank 0 in the first warm-up. Its rank stderr supplied no native stack trace.
+
+DSpark remains a follow-up for a validated stock pin. The upstream variant query identifies the draft head. Serving also needs the right draft context, target features, per-request lifecycle and cache restore. The GLM measurements above use its MTP head.
+
+We reran that exact assertion on the archived stock v1.0.0 binary. It also failed on prompt two, position 52, row 0, with the same live token 3085 and fresh token 576. The old live margin was 1.0015 and the maximum top-eight difference was 1.1141. This is a pre-existing failure under the standing protocol. Both versions used the same limits.
+
+Raw reports are under `~/erllama-tp/ab-v110-20261130/` on the hosts. On gx10-fa8e, `windows/20261130T144020Z` holds the uninstrumented HTTP legs, `20261130T160144Z` the profile, `20261130T160705Z` the fingerprint replay window, `20261130T161155Z` the failing stock v1.1.0 test, and `20261130T173745Z` the corresponding archived v1.0.0 test. Each host has its rank's trace and replay CSV. [Machine-readable measurements](measurements.json)
+
+Of the four additional GLM integration cases, three passed, including split-versus-single-GPU logits and cache restore after reload. The four-stream case stopped at its initial solo control. Asked to name three colors, the model returned “Red, blue, and yellow.” and the stop token. The test required exactly 32 streamed tokens and received seven. Its four-stream cancellation assertions therefore did not execute in this case. This is independent of the 250-token performance client, which verified the length of every reply.
+
+### Position 52 control on v1.1.0
+
+We captured the live rounds for prompt two, validated each accepted input against the committed transcript, and reconstructed its history on fresh ranks. The final three-row verify and its sampled row were identical in every arm.
+
+| History before the verify | Top token | Logit of 3085 | Logit of 576 |
+|---|---:|---:|---:|
+| Live MTP | 3085 | 20.173805 | 19.558422 |
+| Replay the recorded verify batches and trims | 3085 | 20.173805 | 19.558422 |
+| Replay only the committed rows of each round, with zero trims | 3085 | 20.242460 | 19.704035 |
+| Prefill the entire committed prefix at once | 576 | 19.180658 | 20.057508 |
+
+The recorded-batch replay reproduced all eight captured live logits exactly. The zero-rollback arm also disagreed with the one-prefill reference. At this position the reference is sensitive to how the prefix is batched, even when no rollback occurs. Keep the original failed result visible. A follow-up regression can use the recorded batch schedule to test replay fidelity and the committed-only arm as an independent continuation check. The transcript and full logits are in `windows/20261130T174851Z/new/statecontrol/` on gx10-fa8e.
