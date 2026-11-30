@@ -1,12 +1,12 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -279,6 +279,10 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
+@@ -291,6 +291,10 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
  
  // Host function: returns the max batch size for the current arch+type at runtime.
  int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
 +    // On GB10 the Q4_K routed-expert MMQ path was faster at five through seven rows.
-+    if (type == GGML_TYPE_Q4_K && cc == GGML_CUDA_CC_DGX_SPARK) {
++    if (type == GGML_TYPE_Q4_K && cc == GGML_CUDA_CC_GB10) {
 +        return 4;
 +    }
      // NVIDIA: P100, Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.

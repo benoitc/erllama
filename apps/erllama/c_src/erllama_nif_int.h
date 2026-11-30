@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "llama.h"
+#include "erllama_batch.h"
 
 #include "erllama_nif_util.h"
 
@@ -69,7 +70,7 @@
  * knows where each seq's logits live (for sampling) and where its
  * next token's position is (for batch construction).
  *
- *   last_logits_idx: row index into the previous llama_decode batch
+ *   last_logits_idx: row index into the previous llama_process batch
  *                    at which this seq's logits were emitted, or -1
  *                    if no logits are live for this seq (fresh
  *                    seq_id, post kv_seq_rm, or post kv_unpack —
@@ -129,11 +130,11 @@ typedef struct erllama_context_s {
     /* The MTP drafter fed after every decode (erllama_nif_mtp.c), or
      * NULL. Set and cleared under `mu'. */
     struct erllama_mtp_res *mtp;
-    int decode_ready;              /* set after llama_decode; cleared after kv ops */
+    int decode_ready;              /* set after llama_process; cleared after kv ops */
     /* Decode interrupt/budget. The abort callback (installed on the
      * llama_context at new_context time) reads these from ggml worker
      * threads; the NIF decode thread arms them before each
-     * llama_decode. request_abort sets abort_flag WITHOUT taking mu
+     * llama_process. request_abort sets abort_flag WITHOUT taking mu
      * (a wedged decode holds mu), so these must be atomic. */
     uint64_t decode_budget_ns;          /* per-step budget; 0 = disabled */
     _Atomic uint_least64_t decode_deadline_ns; /* 0 = no live deadline */
@@ -284,11 +285,11 @@ void model_release_tp(erllama_model_t *m);
  * is split (see erllama_nif_decode.c); erllama_safe_decode's results,
  * or ERLLAMA_TP_REDUCE_FAILED. */
 #define ERLLAMA_TP_REDUCE_FAILED (-1000)
-int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct llama_batch batch);
+int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch);
 /* After a decode of `batch': mark the logits row of every seq the batch
  * did not hold as stale (ERLLAMA_LOGITS_STALE). erllama_ctx_decode does
  * it; a decode that does not go through it must too. */
-void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct llama_batch *batch);
+void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct erllama_batch *batch);
 /* Send a command (built in `menv', which is freed) to the context's
  * tensor-parallel sink with the next sequence number. */
 void erllama_tp_send(ErlNifEnv *env, erllama_context_t *c, ErlNifEnv *menv, ERL_NIF_TERM cmd);
@@ -313,7 +314,7 @@ int erllama_ctx_seq_rm(ErlNifEnv *env, erllama_context_t *c, int seq, int p0, in
 
 /* MTP drafting (erllama_nif_mtp.c). The hooks take c->mu held. */
 int erllama_mtp_nif_load(ErlNifEnv *env);
-void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct llama_batch *b);
+void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct erllama_batch *b);
 void erllama_ctx_mtp_seq_reset(erllama_context_t *c, int seq);
 void erllama_ctx_mtp_release(ErlNifEnv *env, erllama_context_t *c);
 ERL_NIF_TERM nif_mtp_new(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
@@ -348,7 +349,7 @@ const struct llama_vocab *erllama_ctx_vocab(erllama_context_t *c,
                                             int32_t *n_vocab);
 
 /* First index in `toks` holding an id >= n_vocab, or -1 when all are
- * in range. Out-of-range ids must never reach llama_decode /
+ * in range. Out-of-range ids must never reach llama_process /
  * token_to_piece: they hit `id_to_token.at(id)` deep inside llama and
  * throw across the C ABI. */
 int32_t erllama_first_oob_token(const llama_token *toks, int32_t n,

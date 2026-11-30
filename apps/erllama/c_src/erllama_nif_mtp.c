@@ -130,7 +130,7 @@ int erllama_mtp_nif_load(ErlNifEnv *env) {
     return MTP_RT ? 0 : -1;
 }
 
-void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct llama_batch *b) {
+void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct erllama_batch *b) {
     if (c->mtp && c->mtp->m) {
         erllama_mtp_process(c->mtp->m, b);
     }
@@ -443,22 +443,20 @@ ERL_NIF_TERM nif_mtp_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     }
     const uint64_t t1 = mono_us();
 
-    struct llama_batch batch = erllama_safe_batch_init(n_draft + 1, 0, 1);
-    if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
-        erllama_safe_batch_free(batch);
+    struct erllama_batch batch = erllama_batch_init(n_draft + 1);
+    if (!batch.rows) {
         return step_fail(env, c, s, seq, atom_oom);
     }
     for (int32_t i = 0; i <= n_draft; i++) {
-        batch.token[i] = i == 0 ? k : draft[i - 1];
-        batch.pos[i] = pos + i;
-        batch.n_seq_id[i] = 1;
-        batch.seq_id[i][0] = (llama_seq_id) seq;
-        batch.logits[i] = 1;
+        batch.rows[i] = (struct erllama_batch_row) {
+            i == 0 ? k : draft[i - 1],
+            pos + i, (llama_seq_id) seq, true
+        };
     }
     batch.n_tokens = n_draft + 1;
     arm_decode(c);
     int dr = erllama_ctx_decode(env, c, batch);
-    erllama_safe_batch_free(batch);
+    erllama_batch_free(batch);
     if (dr != 0) {
         return step_fail(env, c, s, seq,
                          dr == ERLLAMA_DECODE_EXC_SENTINEL ? atom_exception
@@ -769,26 +767,24 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
         row0[i] = rows;
         rows += 1 + n_draft[i];
     }
-    struct llama_batch batch = erllama_safe_batch_init(rows, 0, 1);
-    if (!batch.token || !batch.pos || !batch.n_seq_id || !batch.seq_id || !batch.logits) {
-        erllama_safe_batch_free(batch);
+    struct erllama_batch batch = erllama_batch_init(rows);
+    if (!batch.rows) {
         UNLOCK_ALL();
         return erllama_error(env, atom_oom);
     }
     for (unsigned int i = 0; i < n; i++) {
         for (int32_t j = 0; j <= n_draft[i]; j++) {
             const int32_t b = row0[i] + j;
-            batch.token[b] = j == 0 ? k[i] : draft[(size_t) i * ERLLAMA_MTP_MAX_DRAFT + (size_t) (j - 1)];
-            batch.pos[b] = pos[i] + j;
-            batch.n_seq_id[b] = 1;
-            batch.seq_id[b][0] = (llama_seq_id) seqs[i];
-            batch.logits[b] = 1;
+            batch.rows[b] = (struct erllama_batch_row) {
+                j == 0 ? k[i] : draft[(size_t) i * ERLLAMA_MTP_MAX_DRAFT + (size_t) (j - 1)],
+                pos[i] + j, (llama_seq_id) seqs[i], true
+            };
         }
     }
     batch.n_tokens = rows;
     arm_decode(c);
     int dr = erllama_ctx_decode(env, c, batch);
-    erllama_safe_batch_free(batch);
+    erllama_batch_free(batch);
     if (dr != 0) {
         for (unsigned int j = 0; j < n; j++) {
             c->per_seq[seqs[j]].last_logits_idx = -1;

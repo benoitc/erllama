@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstring>
 #include <new>
+#include <memory>
 #include <pthread.h>
 #include <stdint.h>
 #include <vector>
@@ -508,7 +509,7 @@ int erllama_safe_free(struct llama_context *c) noexcept {
 
 // Install a ggml abort callback on the context. ggml invokes it
 // periodically during compute (possibly from worker threads); if it
-// returns true the in-flight llama_decode aborts and returns non-zero.
+// returns true the in-flight llama_process aborts and returns non-zero.
 // Used to bound and interrupt a wedged decode.
 void erllama_safe_set_abort_callback(struct llama_context *c,
                                      bool (*cb)(void *),
@@ -992,52 +993,69 @@ int32_t erllama_safe_tokenize(const struct llama_vocab *vocab,
     }
 }
 
-// Returns 0 ok, llama's negative error codes on decode failure, or
-// ERLLAMA_DECODE_EXC_SENTINEL (INT_MIN) on a thrown exception.
-int erllama_safe_decode(struct llama_context *c,
-                        struct llama_batch batch) noexcept {
+using native_batch = std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)>;
+
+static bool add_row(llama_batch_ext *batch, const erllama_batch_row &row) {
+    int32_t idx = llama_batch_ext_add_token(batch, row.seq, row.token);
+    return idx >= 0 && llama_batch_ext_set_pos(batch, idx, &row.pos) &&
+           llama_batch_ext_set_output_logits(batch, idx, row.output);
+}
+
+int erllama_safe_decode(struct llama_context *c, struct erllama_batch batch) noexcept {
     try {
-        return llama_decode(c, batch);
+        native_batch ext(llama_batch_ext_init(c), llama_batch_ext_free);
+        if (!ext || !batch.rows || batch.n_tokens <= 0) {
+            return -1;
+        }
+        for (int32_t i = 0; i < batch.n_tokens; ++i) {
+            if (!add_row(ext.get(), batch.rows[i])) {
+                return -1;
+            }
+        }
+        return llama_process(c, LLAMA_PROCESS_TYPE_DECODE, ext.get());
     } catch (...) {
         return ERLLAMA_DECODE_EXC_SENTINEL;
     }
 }
 
-// llama_batch_{init,free,get_one} are C++ entry points exported as
-// C ABI. Today the vendored implementation uses malloc rather than
-// new, but the surface is C++ and may grow throwing call sites
-// across vendor bumps. Wrap them so an exception cannot unwind
-// into the C NIF frame. On thrown exception the init/get_one
-// shims return a zero-initialised batch (.token == nullptr,
-// .n_tokens == 0); callers already check .token / .pos / .n_seq_id
-// for NULL and treat it as allocation failure.
-struct llama_batch erllama_safe_batch_init(int32_t n_tokens, int32_t embd,
-                                           int32_t n_seq_max) noexcept {
+struct erllama_batch erllama_safe_batch_seq0(struct llama_context *c, const llama_token *tokens,
+                                            int32_t n_tokens, bool output_all) noexcept {
     try {
-        return llama_batch_init(n_tokens, embd, n_seq_max);
+        llama_memory_t mem = llama_get_memory(c);
+        int64_t start = mem ? (int64_t) llama_memory_seq_pos_max(mem, 0) + 1 : 0;
+        if (start < 0 || start + n_tokens - 1 > INT32_MAX) {
+            return {};
+        }
+        erllama_batch batch = erllama_batch_init(n_tokens);
+        if (batch.rows) {
+            for (int32_t i = 0; i < n_tokens; ++i) {
+                batch.rows[i] = {tokens[i], (llama_pos)(start + i), 0, output_all || i == n_tokens - 1};
+            }
+            batch.n_tokens = n_tokens;
+        }
+        return batch;
     } catch (...) {
-        struct llama_batch z = {0, nullptr, nullptr, nullptr,
-                                nullptr, nullptr, nullptr};
-        return z;
+        return {};
     }
 }
 
-struct llama_batch erllama_safe_batch_get_one(llama_token *tokens,
-                                              int32_t n_tokens) noexcept {
-    try {
-        return llama_batch_get_one(tokens, n_tokens);
-    } catch (...) {
-        struct llama_batch z = {0, nullptr, nullptr, nullptr,
-                                nullptr, nullptr, nullptr};
-        return z;
+// The caller has already established the absolute position, including after a restore.
+static int forward_tokens(llama_context *c, llama_seq_id seq_id, const llama_token *tokens,
+                          int32_t n_tokens, long start_pos, bool all) {
+    if (start_pos < 0 || start_pos > INT32_MAX - (n_tokens - 1)) {
+        return -2;
     }
-}
-
-void erllama_safe_batch_free(struct llama_batch batch) noexcept {
-    try {
-        llama_batch_free(batch);
-    } catch (...) {
+    native_batch batch(llama_batch_ext_init(c), llama_batch_ext_free);
+    if (!batch) {
+        return -2;
     }
+    for (int32_t i = 0; i < n_tokens; ++i) {
+        erllama_batch_row row = {tokens[i], (llama_pos)(start_pos + i), seq_id, all || i == n_tokens - 1};
+        if (!add_row(batch.get(), row)) {
+            return -2;
+        }
+    }
+    return llama_process(c, LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0 ? 0 : -1;
 }
 
 // State seq APIs. Return SIZE_MAX on thrown exception (callers treat
@@ -1137,36 +1155,7 @@ float *erllama_safe_get_logits(struct llama_context *c) noexcept {
 int erllama_safe_forward_last_logits(struct llama_context *c, const llama_token *tokens,
                                      int32_t n_tokens, int32_t n_vocab, long start_pos,
                                      float *out) noexcept {
-    if (n_tokens <= 0 || n_vocab <= 0 || !tokens || !out) {
-        return -2;
-    }
-    try {
-        struct llama_batch batch = llama_batch_init(n_tokens, 0, 1);
-        if (!batch.token) {
-            return -2;
-        }
-        for (int32_t i = 0; i < n_tokens; i++) {
-            batch.token[i] = tokens[i];
-            batch.pos[i] = (llama_pos)(start_pos + i);
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = (llama_seq_id) 0;
-            batch.logits[i] = i == n_tokens - 1 ? 1 : 0;
-        }
-        batch.n_tokens = n_tokens;
-        int rc = llama_decode(c, batch);
-        llama_batch_free(batch);
-        if (rc != 0) {
-            return -1;
-        }
-        const float *logits = llama_get_logits_ith(c, -1);
-        if (!logits) {
-            return -1;
-        }
-        memcpy(out, logits, sizeof(float) * (size_t) n_vocab);
-        return 0;
-    } catch (...) {
-        return -3;
-    }
+    return erllama_safe_forward_rows(c, 0, tokens, n_tokens, n_vocab, start_pos, 0, out);
 }
 
 // Decode `tokens' at positions start_pos.. on `seq_id' and copy the
@@ -1178,22 +1167,9 @@ int erllama_safe_forward_rows(struct llama_context *c, int seq_id, const llama_t
         return -2;
     }
     try {
-        struct llama_batch batch = llama_batch_init(n_tokens, 0, 1);
-        if (!batch.token) {
-            return -2;
-        }
-        for (int32_t i = 0; i < n_tokens; i++) {
-            batch.token[i] = tokens[i];
-            batch.pos[i] = (llama_pos)(start_pos + i);
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = (llama_seq_id) seq_id;
-            batch.logits[i] = (all || i == n_tokens - 1) ? 1 : 0;
-        }
-        batch.n_tokens = n_tokens;
-        int rc = llama_decode(c, batch);
-        llama_batch_free(batch);
+        int rc = forward_tokens(c, seq_id, tokens, n_tokens, start_pos, all != 0);
         if (rc != 0) {
-            return -1;
+            return rc;
         }
         const int32_t rows = all ? n_tokens : 1;
         for (int32_t r = 0; r < rows; r++) {
@@ -1209,7 +1185,7 @@ int erllama_safe_forward_rows(struct llama_context *c, int seq_id, const llama_t
     }
 }
 
-// Speculative-decoding helper. Build a llama_batch with logits[i]=1
+// Speculative-decoding helper. Ask for output logits
 // for every position, decode, fill out_argmax[i] with argmax over
 // the model vocab at each position. Used by erllama:verify/4.
 //
@@ -1217,7 +1193,7 @@ int erllama_safe_forward_rows(struct llama_context *c, int seq_id, const llama_t
 // straight through llama_get_logits_ith / argmax and bypasses any
 // configured sampler chain, so the caller's c->smpl stays clean.
 //
-// Returns 0 ok; -1 on llama_decode failure; -2 on batch_init OOM
+// Returns 0 ok; -1 on llama_process failure; -2 on batch_init OOM
 // or invalid n_tokens; -3 on C++ exception.
 int erllama_safe_forward_with_argmax(struct llama_context *c,
                                      const llama_token *tokens,
@@ -1229,25 +1205,15 @@ int erllama_safe_forward_with_argmax(struct llama_context *c,
         return -2;
     }
     try {
-        struct llama_batch batch = llama_batch_init(n_tokens, 0, 1);
-        if (!batch.token) {
-            return -2;
-        }
-        for (int32_t i = 0; i < n_tokens; i++) {
-            batch.token[i] = tokens[i];
-            batch.pos[i] = (llama_pos)(start_pos + i);
-            batch.n_seq_id[i] = 1;
-            batch.seq_id[i][0] = (llama_seq_id) 0;
-            batch.logits[i] = 1;
-        }
-        batch.n_tokens = n_tokens;
-        int rc = llama_decode(c, batch);
+        int rc = forward_tokens(c, 0, tokens, n_tokens, start_pos, true);
         if (rc != 0) {
-            llama_batch_free(batch);
-            return -1;
+            return rc;
         }
         for (int32_t i = 0; i < n_tokens; i++) {
             float *logits = llama_get_logits_ith(c, i);
+            if (!logits) {
+                return -1;
+            }
             int32_t best = 0;
             float best_v = logits[0];
             for (int32_t v = 1; v < n_vocab; v++) {
@@ -1258,7 +1224,6 @@ int erllama_safe_forward_with_argmax(struct llama_context *c,
             }
             out_argmax[i] = best;
         }
-        llama_batch_free(batch);
         return 0;
     } catch (...) {
         return -3;

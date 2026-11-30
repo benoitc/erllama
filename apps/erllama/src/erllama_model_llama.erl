@@ -704,7 +704,7 @@ put_defined({Key, Value}, Meta) -> Meta#{Key => Value}.
 
 %% Context options that decide whether a kv_pack payload restores
 %% into a context: the K/V cache types, V transposition (flash
-%% attention) and the stream layout (n_seq_max unless kv_unified).
+%% attention), the stream layout and the width of pending recurrent replay inputs.
 %% n_ctx is left out on purpose: a payload restores into a larger
 %% context, and one too large for a smaller context fails once and is
 %% replaced.
@@ -713,13 +713,14 @@ put_defined({Key, Value}, Meta) -> Meta#{Key => Value}.
     {type_v, <<"v">>},
     {flash_attn, <<"fa">>},
     {n_seq_max, <<"seq">>},
-    {kv_unified, <<"unified">>}
+    {kv_unified, <<"unified">>},
+    {n_rs_seq, <<"rs">>}
 ]).
 
 %% Name the layout of the `kv_pack` payload a context opened with
 %% `COpts` produces: the engine build (`erllama_nif:kv_format/0`)
 %% followed by the layout options, for example
-%% `<<"llama.cpp/v1.0.0/seq-v4/k=f16,v=f16,fa=default,seq=1,unified=default">>`.
+%% `<<"llama.cpp/v1.1.0/seq-v4/k=f16,v=f16,fa=default,seq=1,unified=default,rs=0">>`.
 %% Absent options read `default`. The model layer folds it into the
 %% cache key, so a payload is only offered to a context that can
 %% restore it.
@@ -736,6 +737,7 @@ kv_format(COpts) when is_map(COpts) ->
 %% mode each, and `auto` keeps llama.cpp's default exactly like an
 %% absent key does (default KV types, flash attention picked by
 %% llama.cpp).
+layout_value(n_rs_seq, default) -> <<"0">>;
 layout_value(flash_attn, true) -> <<"enabled">>;
 layout_value(flash_attn, false) -> <<"disabled">>;
 layout_value(_K, auto) -> <<"default">>;

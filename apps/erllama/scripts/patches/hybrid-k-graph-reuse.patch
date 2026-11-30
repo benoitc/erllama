@@ -2,7 +2,7 @@ diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
 index 3cee72d..ea33f13 100644
 --- a/src/llama-graph.cpp
 +++ b/src/llama-graph.cpp
-@@ -1278,7 +1278,11 @@ bool llm_graph_input_mem_hybrid_k::can_reuse(const llm_graph_params & params) {
+@@ -1348,7 +1348,11 @@ bool llm_graph_input_mem_hybrid_k::can_reuse(const llm_graph_params & params) {
  
      res &= inp_attn->self_k_idxs->ne[0] == params.ubatch.n_tokens;
  

@@ -331,7 +331,7 @@ step(Ctx, Ops) when is_list(Ops) -> nif_step(Ctx, Ops).
 
 %% Identifier of the KV state layout kv_pack produces: the vendored
 %% llama.cpp tag and its state-seq format version, for example
-%% `<<"llama.cpp/v1.0.0/seq-v4">>'.
+%% `<<"llama.cpp/v1.1.0/seq-v4">>'.
 -spec kv_format() -> binary().
 kv_format() -> nif_kv_format().
 

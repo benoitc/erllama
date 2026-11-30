@@ -247,7 +247,7 @@ bool map_tool_choice(ErlNifEnv *env, ERL_NIF_TERM map,
     if (rc < 0) {
         return false;
     }
-    out = rc > 0 ? static_cast<common_chat_tool_choice>(v)
+    out = rc > 0 ? static_cast<common_chat_tool_choice_mode>(v)
                  : COMMON_CHAT_TOOL_CHOICE_AUTO;
     return true;
 }

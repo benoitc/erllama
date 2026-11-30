@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "llama.h"
+#include "erllama_batch.h"
 
 #if defined(__cplusplus)
 #define ERLLAMA_SAFE_NOEXCEPT noexcept
@@ -24,8 +25,8 @@ extern "C" {
 #define ERLLAMA_SAFE_NOEXCEPT
 #endif
 
-/* Sentinel returned by erllama_safe_decode when llama_decode threw a
- * C++ exception. Distinct from any documented llama_decode return
+/* Sentinel returned by erllama_safe_decode when llama_process threw a
+ * C++ exception. Distinct from any documented llama_process return
  * (currently 0/1/-1/2). Defined here and in erllama_safe.cpp; both
  * sides must agree. */
 #define ERLLAMA_DECODE_EXC_SENTINEL INT_MIN
@@ -235,13 +236,10 @@ extern int32_t erllama_safe_tokenize(const struct llama_vocab *vocab,
                                      llama_token *tokens, int32_t n_max,
                                      bool add_special, bool parse_special) ERLLAMA_SAFE_NOEXCEPT;
 extern int erllama_safe_decode(struct llama_context *c,
-                               struct llama_batch batch) ERLLAMA_SAFE_NOEXCEPT;
-extern struct llama_batch erllama_safe_batch_init(int32_t n_tokens,
-                                                  int32_t embd,
-                                                  int32_t n_seq_max) ERLLAMA_SAFE_NOEXCEPT;
-extern struct llama_batch erllama_safe_batch_get_one(llama_token *tokens,
-                                                     int32_t n_tokens) ERLLAMA_SAFE_NOEXCEPT;
-extern void erllama_safe_batch_free(struct llama_batch batch) ERLLAMA_SAFE_NOEXCEPT;
+                               struct erllama_batch batch) ERLLAMA_SAFE_NOEXCEPT;
+extern struct erllama_batch erllama_safe_batch_seq0(struct llama_context *c,
+                                                    const llama_token *tokens, int32_t n_tokens,
+                                                    bool output_all) ERLLAMA_SAFE_NOEXCEPT;
 extern size_t erllama_safe_state_seq_get_size(struct llama_context *c,
                                               int seq_id) ERLLAMA_SAFE_NOEXCEPT;
 extern size_t erllama_safe_state_seq_get_data(struct llama_context *c,

@@ -70,9 +70,15 @@ kv_format_changes_with_kv_layout_test() ->
             {type_v, q8_0},
             {flash_attn, enabled},
             {n_seq_max, 4},
-            {kv_unified, true}
+            {kv_unified, true},
+            {n_rs_seq, 2}
         ]
     ].
+
+kv_format_replay_depth_test() ->
+    F = fun erllama_model_llama:kv_format/1,
+    ?assertEqual(F(#{}), F(#{n_rs_seq => 0})),
+    ?assertNotEqual(F(#{n_rs_seq => 1}), F(#{n_rs_seq => 2})).
 
 kv_format_ignores_other_opts_test() ->
     Base = #{type_k => q8_0},
@@ -105,5 +111,5 @@ kv_format_starts_with_engine_build_test() ->
     Engine = erllama_nif:kv_format(),
     Fmt = erllama_model_llama:kv_format(#{}),
     ?assertEqual(
-        <<Engine/binary, "/k=default,v=default,fa=default,seq=default,unified=default">>, Fmt
+        <<Engine/binary, "/k=default,v=default,fa=default,seq=default,unified=default,rs=0">>, Fmt
     ).

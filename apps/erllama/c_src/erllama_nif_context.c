@@ -228,7 +228,7 @@ ERL_NIF_TERM nif_ctx_diag(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
 /* Abort callback installed on every llama_context. ggml calls it
  * periodically during compute, possibly from worker threads, so it
  * reads only atomics and never locks. Returns true to abort the
- * in-flight llama_decode. */
+ * in-flight llama_process. */
 static bool erllama_decode_abort_cb(void *data) {
     erllama_context_t *c = (erllama_context_t *) data;
     if (atomic_load_explicit(&c->abort_flag, memory_order_relaxed)) {
@@ -242,7 +242,7 @@ static bool erllama_decode_abort_cb(void *data) {
     return (uint_least64_t) enif_monotonic_time(ERL_NIF_NSEC) >= dl;
 }
 
-/* Arm the interrupt before a llama_decode: clear any stale abort and
+/* Arm the interrupt before a llama_process: clear any stale abort and
  * set the per-step deadline from the configured budget. Called by the
  * NIF decode thread while holding c->mu. */
 void arm_decode(erllama_context_t *c) {
@@ -256,7 +256,7 @@ void arm_decode(erllama_context_t *c) {
     }
 }
 
-/* Classify a non-zero, non-exception llama_decode return after a
+/* Classify a non-zero, non-exception llama_process return after a
  * decode armed by arm_decode/1: an interrupt we requested maps to a
  * structured timeout/aborted reason; anything else is decode_failed. */
 ERL_NIF_TERM classify_decode_error(ErlNifEnv *env, erllama_context_t *c,
@@ -304,7 +304,7 @@ ERL_NIF_TERM nif_new_context(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]
     struct llama_context_params params = llama_context_default_params();
 
     /* Per-step decode budget. The abort callback trips a wedged
-     * llama_decode after this many ms so the call always returns.
+     * llama_process after this many ms so the call always returns.
      * Default 30 s (a legit step is sub-second on a loaded model);
      * 0 disables the deadline. */
     uint64_t decode_budget_ns = (uint64_t) 30000 * 1000000ULL;
@@ -396,7 +396,7 @@ ERL_NIF_TERM nif_new_context(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]
     /* Install the per-step interrupt. data = res stays valid for the
      * context's lifetime (the context is freed before the resource in
      * ctx_dtor / free_context) and the callback only runs during a
-     * llama_decode on this very context.
+     * llama_process on this very context.
      * Not on a split model: a decode interrupted on one rank and not on
      * the others leaves them waiting in a collective it never reaches.
      * A cancel there takes effect between steps, when every rank has

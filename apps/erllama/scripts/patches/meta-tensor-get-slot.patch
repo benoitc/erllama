@@ -1,7 +1,7 @@
 diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
 --- a/ggml/include/ggml-backend.h
 +++ b/ggml/include/ggml-backend.h
-@@ -445,6 +445,9 @@ extern "C" {
+@@ -447,6 +447,9 @@ extern "C" {
      GGML_API ggml_backend_dev_t ggml_backend_meta_device(
          ggml_backend_dev_t * devs, size_t n_devs, ggml_backend_meta_get_split_state_t get_split_state, void * get_split_state_ud);
  
@@ -14,7 +14,7 @@ diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
 diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
 --- a/ggml/src/ggml-backend-meta.cpp
 +++ b/ggml/src/ggml-backend-meta.cpp
-@@ -489,6 +489,19 @@ static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct
+@@ -514,6 +514,19 @@ static struct ggml_tensor * ggml_backend_meta_buffer_simple_tensor(const struct
      return it->second[index];
  }
  

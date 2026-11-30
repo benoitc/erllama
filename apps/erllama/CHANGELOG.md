@@ -14,6 +14,10 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- Updated llama.cpp to v1.1.0. Target decoding uses the extended batch API.
+  Checkpoints start cold after the upgrade. The cache key now includes the
+  recurrent rollback depth used to size saved replay inputs.
+
 - Three concurrent GLM-5.3-Flash Q4_K requests with one MTP guess reached
   41.15 tokens/s in total on two DGX Sparks, up from 39.07. The CUDA
   backend now uses MMQ from five rows for routed Q4_K experts on GB10.
