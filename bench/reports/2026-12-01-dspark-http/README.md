@@ -27,6 +27,19 @@ Four overlapping requests exercised the ordinary batched path. One request cance
 
 ## Output comparison
 
-Ordinary decoding produced identical token IDs and visible text on all four requests with and without the head loaded. With DSpark on, the cold code reply shared its first 69 tokens with that control. The cold prose reply shared 15. We also sent DSpark the exact control history for each follow-up. Those replays missed the cache because the preceding DSpark replies had differed. The code replay diverged at its first token and the prose replay after ten matching tokens. The cause of the token differences remains unmeasured.
+Ordinary decoding produced identical token IDs and visible text on all four requests with and without the head loaded. With DSpark on, the cold code reply shared its first 69 tokens with that control. The cold prose reply shared 15. We also sent DSpark the exact control history for each follow-up. Those replays missed the cache because the preceding DSpark replies had differed. The code replay diverged at its first token and the prose replay after ten matching tokens. A later run, described below, matched the cache conditions as well.
 
 This run caught an extraction boundary in the native wrapper. The head requests target layers 41, 42 and 43. DeepSeek exposes the final output of its 43 blocks at extraction index 43. The first build refused to load it. The reported measurements use the corrected bounds on rank 0 and the follower.
+
+## Replaying the first differing token
+
+On two GB10s, the normal HTTP endpoint reproduced the cold code difference at output token 70 and the prose difference at token 16. In both cases the next round sampled the token ranked first by the preceding target verify row. All 280 emitted decisions covered by the live trace matched their target row’s top token. The first two output tokens in each of the four requests fell outside those traced rows.
+
+| Cold prompt | Ordinary token ID | Ordinary lead | DSpark token ID | Live target lead |
+|---|---:|---:|---:|---:|
+| Code, token 70 | 14 | 0.321 | 63 | 0.079 |
+| Prose, token 16 | 48650 | 0.478 | 13216 | 0.187 |
+
+The lead is the top logit minus the runner-up. The same two tokens traded places in each case. We replayed the same committed IDs on a fresh two-rank target with target feature extraction enabled. Using the full recorded batches, including rejected guesses and the corresponding trims, reproduced the live top eight logits exactly at both differences. Using single-token history with the same final three-row verify chose the ordinary token. Keeping the recorded history and evaluating the final row one token at a time also chose the ordinary token. Thus the previous batches and the width of the final verify both affected these decisions. At both differences DSpark followed the target’s changed ranking.
+
+For each follow-up we sent the same user and assistant history from the ordinary conversation to both configurations, disabled cache storage, and confirmed both requests were cold. Code and prose each matched for all 48 output tokens. Replaying the 176- and 167-token prompts in the scheduler’s 128-token prefill chunks also reproduced the live top eight logits exactly at the final measured decision in both follow-ups. [Target logits, recorded batch schedules and replay controls](replay.json)

@@ -270,7 +270,7 @@ extern "C" void erllama_mtp_process(struct erllama_mtp *m, const struct erllama_
         }
         for (uint32_t s = 0; s < m->n_seq; s++) {
             if (m->first_pos[s] >= 0) {
-                erllama_mtp_seq_rm(m, s, m->skip[s] ? 0 : m->first_pos[s], -1);
+                erllama_mtp_seq_rm(m, static_cast<llama_seq_id>(s), m->skip[s] ? 0 : m->first_pos[s], -1);
             }
         }
         if (skipped) {
@@ -291,7 +291,7 @@ extern "C" void erllama_mtp_process(struct erllama_mtp *m, const struct erllama_
         if (m->dspark) {
             for (uint32_t s = 0; s < m->n_seq; ++s) {
                 if (m->first_pos[s] >= 0) {
-                    erllama_mtp_seq_rm(m, s, 0, -1);
+                    erllama_mtp_seq_rm(m, static_cast<llama_seq_id>(s), 0, -1);
                 }
             }
         }
