@@ -1455,6 +1455,13 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
             return enif_make_badarg(env);
         }
         rc = erllama_safe_memory_seq_rm(c->ctx, seq, p0, p1);
+    } else if (strcmp(op, "draft_layer") == 0 && arity == 3) {
+        int layer, on;
+        if (!enif_get_int(env, cmd[1], &layer) || !enif_get_int(env, cmd[2], &on) || (on != 0 && on != 1)) {
+            pthread_mutex_unlock(&c->mu);
+            return enif_make_badarg(env);
+        }
+        rc = erllama_mtp_target_layer(c->ctx, layer, on);
     } else if (strcmp(op, "nextn") == 0 && arity == 2) {
         int on;
         if (!enif_get_int(env, cmd[1], &on)) {

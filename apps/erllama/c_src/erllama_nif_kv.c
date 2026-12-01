@@ -4,6 +4,7 @@
  * tiered cache, seq_rm trims, seq_cp session forks. */
 
 #include "erllama_nif_int.h"
+#include "erllama_mtp.h"
 #include "erllama_safe.h"
 
 #include <math.h>
@@ -44,6 +45,69 @@ ERL_NIF_TERM nif_kv_format(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
  * the destination sequence id for unpack.
  * ========================================================================= */
 
+/* DSpark rank 0/single-host checkpoint. Each follower keeps the original
+ * target-only format. Lengths use big endian and cover the entire payload. */
+static const uint8_t dspark_magic[8] = {'E', 'D', 'S', 'K', 1, 0, 0, 0};
+enum { DSPARK_HEADER = 8 + 32 + 3 * 8 };
+
+static void put_size(uint8_t *p, size_t size) {
+    uint64_t n = size;
+    for (int i = 7; i >= 0; --i) {
+        p[i] = (uint8_t)n;
+        n >>= 8;
+    }
+}
+
+static int dspark_sizes(const ErlNifBinary *in, const uint8_t *identity, size_t sizes[3]) {
+    if (!identity || in->size < DSPARK_HEADER || memcmp(in->data, dspark_magic, 8) != 0 ||
+        memcmp(in->data + 8, identity, 32) != 0) {
+        return 0;
+    }
+    const uint8_t *p = in->data + 40;
+    size_t left = in->size - DSPARK_HEADER;
+    for (int i = 0; i < 3; ++i) {
+        uint64_t n = 0;
+        for (int byte = 0; byte < 8; ++byte) {
+            n = (n << 8) | *p++;
+        }
+        if (!n || n > left) {
+            return 0;
+        }
+        sizes[i] = (size_t)n;
+        left -= sizes[i];
+    }
+    return left == 0;
+}
+
+static ERL_NIF_TERM pack_dspark(ErlNifEnv *env, erllama_context_t *c, struct erllama_mtp *m,
+                                const uint8_t *id, int seq, size_t target) {
+    size_t draft = 0, features = 0;
+    long end = erllama_safe_memory_seq_pos_max(c->ctx, seq);
+    if (!id || !target || end < 0 || !erllama_dspark_state_sizes(m, seq, (int)end, &draft, &features)) {
+        return erllama_error(env, atom_pack_failed);
+    }
+    if (target > SIZE_MAX - DSPARK_HEADER || draft > SIZE_MAX - DSPARK_HEADER - target ||
+        features > SIZE_MAX - DSPARK_HEADER - target - draft) {
+        return erllama_error(env, atom_oom);
+    }
+    ErlNifBinary out;
+    if (!enif_alloc_binary(DSPARK_HEADER + target + draft + features, &out)) {
+        return erllama_error(env, atom_oom);
+    }
+    memcpy(out.data, dspark_magic, 8);
+    memcpy(out.data + 8, id, 32);
+    put_size(out.data + 40, target);
+    put_size(out.data + 48, draft);
+    put_size(out.data + 56, features);
+    uint8_t *p = out.data + DSPARK_HEADER;
+    if (erllama_safe_state_seq_get_data(c->ctx, p, target, seq) != target ||
+        !erllama_dspark_state_write(m, seq, (int)end, p + target, draft, p + target + draft, features)) {
+        enif_release_binary(&out);
+        return erllama_error(env, atom_pack_failed);
+    }
+    return enif_make_binary(env, &out);
+}
+
 /* Pack `seq_id''s KV state of `c' (the caller checked the context's
  * kind). */
 static ERL_NIF_TERM kv_pack_seq(ErlNifEnv *env, erllama_context_t *c, llama_seq_id seq_id) {
@@ -54,6 +118,13 @@ static ERL_NIF_TERM kv_pack_seq(ErlNifEnv *env, erllama_context_t *c, llama_seq_
     if (need == SIZE_MAX) {
         pthread_mutex_unlock(&c->mu);
         return erllama_error(env, atom_exception);
+    }
+    const uint8_t *id = NULL;
+    struct erllama_mtp *m = erllama_ctx_dspark(c, &id);
+    if (m) {
+        ERL_NIF_TERM result = pack_dspark(env, c, m, id, seq_id, need);
+        pthread_mutex_unlock(&c->mu);
+        return result;
     }
     if (need == 0) {
         pthread_mutex_unlock(&c->mu);
@@ -95,10 +166,33 @@ static ERL_NIF_TERM kv_unpack_seq(ErlNifEnv *env, erllama_context_t *c, const Er
     if (!erllama_lock_ctx(c)) {
         return erllama_error(env, atom_released);
     }
-    size_t consumed = erllama_safe_state_seq_set_data(
-        c->ctx, in->data, in->size, seq_id);
-    /* The drafter's context holds nothing of the restored cells. */
+    const uint8_t *id = NULL;
+    struct erllama_mtp *m = erllama_ctx_dspark(c, &id);
+    const uint8_t *target = in->data;
+    size_t sizes[3] = {in->size, 0, 0};
+    if (m) {
+        if (!dspark_sizes(in, id, sizes)) {
+            pthread_mutex_unlock(&c->mu);
+            return erllama_error(env, atom_unpack_failed);
+        }
+        target += DSPARK_HEADER;
+    } else if (in->size >= 4 && !memcmp(in->data, dspark_magic, 4)) {
+        pthread_mutex_unlock(&c->mu);
+        return erllama_error(env, atom_unpack_failed);
+    }
+
     erllama_ctx_mtp_seq_reset(c, seq_id);
+    size_t consumed = erllama_safe_state_seq_set_data(c->ctx, target, sizes[0], seq_id);
+    int ok = consumed > 0 && consumed == sizes[0];
+    if (m && ok) {
+        const uint8_t *draft = target + sizes[0];
+        long end = erllama_safe_memory_seq_pos_max(c->ctx, seq_id);
+        ok = erllama_dspark_state_read(m, seq_id, (int)end, draft, sizes[1], draft + sizes[1], sizes[2]);
+    }
+    if (m && !ok) {
+        (void)erllama_safe_memory_seq_rm(c->ctx, seq_id, 0, -1);
+        erllama_ctx_mtp_seq_reset(c, seq_id);
+    }
     /* kv_unpack only restores KV cells, not the per-context logits
      * buffer; the model layer must drop the last cell and re-prefill
      * it before the next sample. Mark the context as not ready until
@@ -117,7 +211,7 @@ static ERL_NIF_TERM kv_unpack_seq(ErlNifEnv *env, erllama_context_t *c, const Er
         c->per_seq[seq_id].last_logits_idx = -1;
     }
     pthread_mutex_unlock(&c->mu);
-    if (consumed == 0 || consumed != in->size) {
+    if (!ok) {
         return erllama_error(env, atom_unpack_failed);
     }
     return atom_ok;
@@ -205,6 +299,11 @@ ERL_NIF_TERM nif_kv_seq_rm(ErlNifEnv *env, int argc,
         return erllama_error(env, atom_released);
     }
     int rc = erllama_ctx_seq_rm(env, c, seq_id, p0, p1);
+    const uint8_t *id = NULL;
+    struct erllama_mtp *m = erllama_ctx_dspark(c, &id);
+    if (rc == 0 && m) {
+        erllama_mtp_seq_rm(m, seq_id, p0, p1);
+    }
     /* Removing cells invalidates last-decode logits; force a fresh
      * prefill before the next sample. */
     c->decode_ready = 0;
@@ -269,6 +368,11 @@ ERL_NIF_TERM nif_kv_seq_cp(ErlNifEnv *env, int argc,
     int rc = erllama_safe_memory_seq_cp(c->ctx, src, dst);
     long dst_max =
         rc == 0 ? erllama_safe_memory_seq_pos_max(c->ctx, dst) : -2;
+    const uint8_t *id = NULL;
+    struct erllama_mtp *m = erllama_ctx_dspark(c, &id);
+    if (rc == 0 && m && !erllama_dspark_seq_copy(m, src, dst, (int)src_max)) {
+        rc = -1;
+    }
     if (rc != 0 || dst_max != src_max) {
         if (c->tp_sink_set) {
             ErlNifEnv *menv = enif_alloc_env();
@@ -277,13 +381,16 @@ ERL_NIF_TERM nif_kv_seq_cp(ErlNifEnv *env, int argc,
                                              enif_make_int(menv, 0), enif_make_int(menv, -1)));
         }
         (void) erllama_safe_memory_seq_rm(c->ctx, dst, 0, -1);
+        erllama_ctx_mtp_seq_reset(c, dst);
         c->per_seq[dst].next_pos = 0;
         c->per_seq[dst].last_logits_idx = -1;
         pthread_mutex_unlock(&c->mu);
         return erllama_error(env, enif_make_atom(env, "seq_cp_failed"));
     }
     c->decode_ready = 0;
-    erllama_ctx_mtp_seq_reset(c, dst);
+    if (!m) {
+        erllama_ctx_mtp_seq_reset(c, dst);
+    }
     c->per_seq[dst].next_pos = (int32_t) (dst_max + 1);
     c->per_seq[dst].last_logits_idx = -1;
     pthread_mutex_unlock(&c->mu);

@@ -158,6 +158,11 @@ maps_messages_test() ->
 
 maps_speculative_test() ->
     ?assertEqual(
+        #{speculative => #{type => dspark, n_max => 1}},
+        opts(#{<<"speculative">> => #{<<"type">> => <<"dspark">>, <<"n_max">> => 1}})
+    ),
+    ?assertEqual(#{speculative => false}, opts(#{<<"speculative">> => false})),
+    ?assertEqual(
         #{speculative => #{type => mtp, n_max => 1}},
         opts(#{<<"speculative">> => #{<<"type">> => <<"mtp">>, <<"n_max">> => 1}})
     ),

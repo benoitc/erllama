@@ -8,6 +8,10 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Added
 
+- DeepSeek V4 Flash can use a matching standalone DSpark draft head for
+  greedy single-request decoding. Set `draft_model` at load time.
+  Prefix checkpoints include the per-sequence draft state.
+
 - Tensor-parallel text streams can emit the first token at the end of prefill,
   including requests that use MTP. Enable this with `early_stream_token => true`
   when loading the model.

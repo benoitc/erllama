@@ -33,6 +33,7 @@
     progress_to,
     %% erllama_model_stub only (test backend)
     stub_reply,
+    stub_draft_variant,
     step_delay_ms,
     thinking_capable,
     fail_seq_rm_last,
@@ -598,6 +599,9 @@ media_opt(_) ->
 %% `draft_model` (experimental).
 speculative_opt(V) when is_boolean(V) ->
     true;
+speculative_opt(#{type := dspark} = V) ->
+    maps:without([type, n_max], V) =:= #{} andalso
+        lists:member(maps:get(n_max, V, 2), [1, 2]);
 speculative_opt(#{type := mtp} = V) ->
     maps:fold(
         fun

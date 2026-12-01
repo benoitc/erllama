@@ -93,6 +93,7 @@ paths).
     %% token per (SeqId, Sampler) is constant and equals the last
     %% committed token, so `spec_draft => perfect' drafts always
     %% verify and `wrong' drafts always miss.
+    extra_metadata/1,
     spec_supported/1,
     spec_new/2,
     spec_begin/4,
@@ -159,6 +160,7 @@ paths).
     %% returns (perfect drafts that verify fully, wrong drafts that
     %% miss on the first token, or none), `spec_draft_len' its
     %% length.
+    draft_variant = none :: none | dspark,
     spec_draft = perfect :: perfect | wrong | none,
     spec_draft_len = 4 :: pos_integer(),
     %% Multimodal knobs: `media_caps' enables the media callbacks
@@ -182,6 +184,7 @@ init(Config) ->
             fail_seq_rm_last = bool_opt(fail_seq_rm_last, Config),
             fail_kv_unpack = bool_opt(fail_kv_unpack, Config),
             fail_seq_cp = bool_opt(fail_seq_cp, Config),
+            draft_variant = maps:get(stub_draft_variant, Config, none),
             spec_draft = spec_draft_opt(Config),
             spec_draft_len = positive_opt(spec_draft_len, Config),
             media_caps = media_caps_opt(Config),
@@ -450,6 +453,9 @@ decode_token(SeqId, Sampler) ->
 %% the correction/bonus token).
 %% -----------------------------------------------------------------
 
+extra_metadata(#stub{draft_variant = dspark}) -> #{draft_variant => dspark};
+extra_metadata(#stub{}) -> #{}.
+
 spec_supported(#stub{thinking_capable = TC}) ->
     not TC.
 
@@ -482,6 +488,11 @@ spec_free(_S, _SpecRef) ->
 spec_step(#stub{step_delay_ms = D} = S, Sampler, SeqId, Draft) when D > 0 ->
     timer:sleep(D),
     spec_step(S#stub{step_delay_ms = 0}, Sampler, SeqId, Draft);
+spec_step(S, Sampler, SeqId, {dspark, Ref, N}) ->
+    case spec_step(S, Sampler, SeqId, {mtp, Ref, N}) of
+        {ok, {spec, Toks, Eog, Acc}} -> {ok, {spec, Toks, Eog, Acc, N}};
+        {error, _} = E -> E
+    end;
 spec_step(_S, Sampler, SeqId, {mtp, _SpecRef, MaxDraft}) ->
     case take_spec_wedge() of
         undefined ->

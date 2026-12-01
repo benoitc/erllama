@@ -529,6 +529,7 @@
     %% Test-visible holdover so erllama_sampler_tests can inspect
     %% the current sampler_ref after a complete returns.
     last_sampler_ref = undefined :: term() | undefined,
+    dspark = undefined :: undefined | {dspark, term()},
     %% Per-model ngram speculator: {NormalizedCfg, SpecRef} once the
     %% first speculative request created it, reused while requests
     %% carry the same config (the shared ngram table persisting
@@ -1103,10 +1104,16 @@ init([ModelId, Config0]) ->
     case Backend:init(Config) of
         {ok, BState} ->
             Data = build_init_data(ModelId, Config, Backend, BState),
-            ok = obs_install_initial(Data),
-            ok = publish_abort_handle(Data),
-            ok = publish_shared(ModelId, Backend, BState),
-            {ok, idle, Data};
+            case attach_draft(Data) of
+                {ok, Ready} ->
+                    ok = obs_install_initial(Ready),
+                    ok = publish_abort_handle(Ready),
+                    ok = publish_shared(ModelId, Backend, BState),
+                    {ok, idle, Ready};
+                {error, Why} ->
+                    Backend:terminate(BState),
+                    {stop, {draft_model, Why}}
+            end;
         {error, Reason} ->
             {stop, Reason}
     end.
@@ -1157,6 +1164,11 @@ build_init_data(ModelId, Config, Backend, BState) ->
         loaded_at_monotonic = erlang:monotonic_time(nanosecond),
         vram_estimate_b = compute_vram_estimate(Meta),
         family = maps:get(family, Meta, #{}),
+        dspark =
+            case maps:get(draft_variant, Meta, none) of
+                dspark -> {dspark, undefined};
+                _ -> undefined
+            end,
         fit_info = maps:get(fit, Meta, undefined),
         media_caps = maps:get(mmproj, Meta, undefined),
         req_table = #{},
@@ -1164,6 +1176,17 @@ build_init_data(ModelId, Config, Backend, BState) ->
         n_seq_max = NSeqMax,
         total_batch_budget = max(1, NBatch)
     }.
+
+%% The head observes ordinary prefills too. Bind it before the first
+%% admission, including a cache restore or a request that disables drafting.
+attach_draft(#data{dspark = undefined} = Data) ->
+    {ok, Data};
+attach_draft(Data) ->
+    Cfg = #{type => dspark, n_max => 2, n_seq => Data#data.n_seq_max},
+    case backend_call(Data, spec_new, [Cfg]) of
+        {ok, Ref} -> {ok, Data#data{dspark = {dspark, Ref}}};
+        {error, _} = E -> E
+    end.
 
 %% Quant type and bits for cache keys and model_info. A configured
 %% `quant_type` wins (with `quant_bits` defaulting to 16 as before);
@@ -1231,17 +1254,7 @@ terminate(Reason, _State, #data{model_id = ModelId, backend = B, backend_state =
     ok = fail_callers_on_stop(Reason, Data),
     _ = erllama_inflight:obs_delete(ModelId),
     _ = erllama_inflight:delete_abort_handle(self()),
-    _ =
-        case Data#data.spec of
-            {_Cfg, SpecRef} ->
-                try
-                    B:spec_free(S, SpecRef)
-                catch
-                    _:_ -> ok
-                end;
-            undefined ->
-                ok
-        end,
+    free_drafters(Data),
     B:terminate(S),
     _ =
         try
@@ -1252,6 +1265,18 @@ terminate(Reason, _State, #data{model_id = ModelId, backend = B, backend_state =
     ok;
 terminate(_Reason, _State, _Data) ->
     ok.
+
+free_drafters(#data{backend = B, backend_state = S, spec = Spec, dspark = DSpark}) ->
+    lists:foreach(
+        fun(Ref) ->
+            try
+                B:spec_free(S, Ref)
+            catch
+                _:_ -> ok
+            end
+        end,
+        [Ref || {_, Ref} <- [Spec, DSpark], Ref =/= undefined]
+    ).
 
 %% A clean stop (unload/1, application stop) would otherwise leave
 %% streaming callers and queued admits waiting until their own
@@ -1631,18 +1656,28 @@ recover_in_place(Data, Reason) ->
     Mod = Data#data.backend,
     case erlang:function_exported(Mod, reset_context, 1) of
         true ->
+            free_drafters(Data),
+            Cleared = Data#data{spec = undefined, dspark = detached_draft(Data#data.dspark)},
             case Mod:reset_context(Data#data.backend_state) of
                 {ok, NewBState} ->
-                    NewData = reset_after_recovery(Data, NewBState),
-                    ok = publish_abort_handle(NewData),
-                    ok = obs_refresh(idle, NewData),
-                    {next_state, idle, NewData};
+                    Recovered = reset_after_recovery(Cleared, NewBState),
+                    case attach_draft(Recovered) of
+                        {ok, NewData} ->
+                            ok = publish_abort_handle(NewData),
+                            ok = obs_refresh(idle, NewData),
+                            {next_state, idle, NewData};
+                        {error, Why} ->
+                            {stop, {recover_failed, {draft_model, Why}}, Recovered}
+                    end;
                 {error, ResetErr} ->
-                    {stop, {recover_failed, ResetErr}, Data}
+                    {stop, {recover_failed, ResetErr}, Cleared}
             end;
         false ->
             {stop, {step_failed, Reason}, Data}
     end.
+
+detached_draft(undefined) -> undefined;
+detached_draft({dspark, _}) -> {dspark, undefined}.
 
 reset_after_recovery(Data, NewBState) ->
     Data#data{
@@ -2996,7 +3031,7 @@ setup_spec(Req, Opts, Data) ->
     end.
 
 spec_request_cfg(Req, Opts, Data) ->
-    case normalize_spec_opt(maps:get(speculative, Opts, false)) of
+    case normalize_spec_opt(maps:get(speculative, Opts, default_spec(Data))) of
         undefined ->
             undefined;
         Cfg ->
@@ -3006,12 +3041,15 @@ spec_request_cfg(Req, Opts, Data) ->
             end
     end.
 
+default_spec(#data{dspark = {dspark, _}}) -> #{type => dspark, n_max => 2};
+default_spec(_) -> false.
+
 normalize_spec_opt(false) ->
     undefined;
 normalize_spec_opt(true) ->
     normalize_spec_opt(#{});
-normalize_spec_opt(#{type := mtp} = Map) ->
-    #{type => mtp, n_max => maps:get(n_max, Map, 2)};
+normalize_spec_opt(#{type := T} = Map) when T =:= dspark; T =:= mtp ->
+    #{type => T, n_max => maps:get(n_max, Map, 2)};
 normalize_spec_opt(Map) when is_map(Map) ->
     #{
         n_match => maps:get(n_match, Map, 24),
@@ -3040,11 +3078,13 @@ spec_gates_ok(Req, Cfg, Data) ->
     spec_backend_ok(B) andalso
         B:spec_supported(Data#data.backend_state) andalso
         (not (Recurrent orelse Hybrid) orelse spec_rollback_ok(Cfg, Data)) andalso
-        (maps:get(type, Cfg, ngram_mod) =/= mtp orelse spec_greedy(SamplerCfg)) andalso
+        (maps:get(type, Cfg, ngram_mod) =:= ngram_mod orelse spec_greedy(SamplerCfg)) andalso
         Req#req.thinking =:= disabled andalso
         maps:get(logprobs, SamplerCfg, 0) =:= 0.
 
-spec_rollback_ok(#{type := mtp, n_max := N}, #data{backend = B, backend_state = S}) ->
+spec_rollback_ok(#{type := T, n_max := N}, #data{backend = B, backend_state = S}) when
+    T =:= mtp; T =:= dspark
+->
     erlang:function_exported(B, spec_rollback, 1) andalso B:spec_rollback(S) >= N;
 spec_rollback_ok(_Cfg, _Data) ->
     false.
@@ -3071,6 +3111,10 @@ spec_backend_ok(B) ->
 %% Per-model speculator resource, keyed by config. The shared ngram
 %% table persisting across requests is the point; a config change
 %% recreates it only when no spec-enabled request is in flight.
+ensure_spec_resource(#{type := dspark}, #data{dspark = {dspark, Ref}} = Data) ->
+    {ok, Ref, Data};
+ensure_spec_resource(#{type := dspark}, _Data) ->
+    error;
 ensure_spec_resource(Cfg, #data{spec = {Cfg, Ref}} = Data) ->
     {ok, Ref, Data};
 ensure_spec_resource(Cfg, #data{spec = undefined} = Data) ->
@@ -3115,7 +3159,11 @@ maybe_spec_tick(#data{req_table = Tab} = Data) ->
             {no, Data}
     end.
 
-spec_draft_for(#req{spec = Cfg} = Req, #data{spec = {_C, SpecRef}} = Data) ->
+request_spec_ref(#{type := dspark}, #data{dspark = {dspark, Ref}}) -> Ref;
+request_spec_ref(_, #data{spec = {_, Ref}}) -> Ref.
+
+spec_draft_for(#req{spec = Cfg} = Req, Data) ->
+    SpecRef = request_spec_ref(Cfg, Data),
     GenLen = length(Req#req.generated),
     Remaining = Req#req.response_target - GenLen,
     %% committed per spec tick <= draft length + 1, so capping the
@@ -3129,10 +3177,10 @@ spec_draft_for(#req{spec = Cfg} = Req, #data{spec = {_C, SpecRef}} = Data) ->
     case MaxDraft >= 1 of
         false ->
             {no, Data};
-        true when map_get(type, Cfg) =:= mtp ->
+        true when map_get(type, Cfg) =:= mtp; map_get(type, Cfg) =:= dspark ->
             %% The MTP drafter drafts inside the step, after sampling the
             %% token it drafts from.
-            {spec, Req, {mtp, SpecRef, MaxDraft}, Data};
+            {spec, Req, {map_get(type, Cfg), SpecRef, MaxDraft}, Data};
         true ->
             K = Req#req.spec_prompt_len + GenLen,
             Cursor = Req#req.spec_cursor,
@@ -3159,9 +3207,7 @@ spec_draft_for(#req{spec = Cfg} = Req, #data{spec = {_C, SpecRef}} = Data) ->
                     %% speculation for the request and fall back.
                     {no, put_req(Data, Req#req{spec = undefined})}
             end
-    end;
-spec_draft_for(_Req, Data) ->
-    {no, Data}.
+    end.
 
 %% One speculative tick: backend spec_step commits between 1 and
 %% length(Draft) + 1 tokens; feed each through the normal decode
@@ -3172,15 +3218,17 @@ spec_draft_for(_Req, Data) ->
 run_spec_tick(Data, Req, Draft) ->
     SeqId = Req#req.seq_id,
     Call = backend_call(Data, spec_step, [Req#req.sampler_ref, SeqId, Draft]),
-    case Call of
-        {ok, {spec, Committed, Eog, NAcc}} ->
+    case counted_round(Call, Draft) of
+        {ok, {spec, Committed, Eog, NAcc, NDrafted}} ->
             {Leftover, Data1} = apply_spec_committed(SeqId, Committed, Eog, Data),
             Data2 =
                 case Leftover of
                     0 -> Data1;
                     _ -> spec_trim_overshoot(SeqId, Data1)
                 end,
-            Data3 = spec_record_feedback(SeqId, draft_len(Draft), NAcc, Data2),
+            Data3 = spec_record_feedback(
+                SeqId, NDrafted, NAcc, request_spec_ref(Req#req.spec, Data), Data2
+            ),
             tick_after_step(Data3, [], []);
         {error, not_greedy} ->
             %% Refused before any decode: the request goes on without
@@ -3196,8 +3244,12 @@ run_spec_tick(Data, Req, Draft) ->
             end
     end.
 
-draft_len({mtp, _SpecRef, MaxDraft}) -> MaxDraft;
-draft_len(Draft) -> length(Draft).
+counted_round({ok, {spec, Tokens, Eog, NAcc}}, {mtp, _, Cap}) ->
+    {ok, {spec, Tokens, Eog, NAcc, Cap}};
+counted_round({ok, {spec, Tokens, Eog, NAcc}}, TokensDrafted) when is_list(TokensDrafted) ->
+    {ok, {spec, Tokens, Eog, NAcc, length(TokensDrafted)}};
+counted_round(Result, _) ->
+    Result.
 
 %% =============================================================================
 %% MTP rounds for several requests
@@ -3283,7 +3335,7 @@ run_mtp_batch_tick(Data, Items, MaxDraft, SpecRef) ->
                     %% or none after an end-of-generation token).
                     case NDrafted of
                         0 -> D2;
-                        _ -> spec_record_feedback(Seq, NDrafted, NAcc, D2)
+                        _ -> spec_record_feedback(Seq, NDrafted, NAcc, SpecRef, D2)
                     end
                 end,
                 Data,
@@ -3367,14 +3419,10 @@ spec_trim_overshoot(SeqId, Data) ->
     _ = backend_seq_rm_from(SeqId, length(Req#req.context_tokens), Data),
     Data.
 
-spec_record_feedback(SeqId, NDrafted, NAcc, Data) ->
-    _ =
-        case Data#data.spec of
-            {_Cfg, SpecRef} ->
-                backend_call(Data, spec_accept, [SpecRef, SeqId, NAcc]);
-            undefined ->
-                ok
-        end,
+spec_record_feedback(_SeqId, 0, _NAcc, _SpecRef, Data) ->
+    Data;
+spec_record_feedback(SeqId, NDrafted, NAcc, SpecRef, Data) ->
+    _ = backend_call(Data, spec_accept, [SpecRef, SeqId, NAcc]),
     case maps:find(SeqId, Data#data.req_table) of
         {ok, Req} ->
             put_req(Data, Req#req{

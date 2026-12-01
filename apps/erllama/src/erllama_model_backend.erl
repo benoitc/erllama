@@ -256,8 +256,11 @@ the model any more.
 
 -callback spec_free(state(), SpecRef :: term()) -> ok | {error, term()}.
 
--callback spec_step(state(), sampler_ref(), seq_id(), Draft :: [erllama:token_id()]) ->
-    {ok, {spec, Committed :: [erllama:token_id()], Eog :: 0 | 1, NAcc :: non_neg_integer()}}
+-callback spec_step(
+    state(), sampler_ref(), seq_id(), [erllama:token_id()] | {mtp | dspark, term(), pos_integer()}
+) ->
+    {ok, {spec, [erllama:token_id()], 0 | 1, non_neg_integer(), non_neg_integer()}}
+    | {ok, {spec, Committed :: [erllama:token_id()], Eog :: 0 | 1, NAcc :: non_neg_integer()}}
     | {error, term()}.
 
 %% Optional. How many drafted tokens a speculative round can take back

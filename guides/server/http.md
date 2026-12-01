@@ -115,6 +115,7 @@ authenticated listener.
 | `max_tokens`, `max_completion_tokens` | supported |
 | `temperature`, `top_p`, `seed`, `stop`, `frequency_penalty`, `presence_penalty` | supported |
 | `logprobs`, `top_logprobs` (0 to 20) | supported |
+| `speculative` (extension) | With a configured DSpark head, omit this field to draft eligible greedy requests. Use `false` for ordinary decoding or `{"type":"dspark","n_max":1}` for one guess. |
 | `reasoning_effort` | `none` turns thinking off; any other value turns it on |
 | `n` | only `1` |
 | `keep_alive` (extension) | seconds, or `"30s"`, `"5m"`, `"1h"`; negative keeps the model loaded |

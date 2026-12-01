@@ -121,6 +121,41 @@ speculative_stats_absent_when_off_test() ->
         ?assertNot(maps:is_key(speculative, R))
     end).
 
+dspark_head_selects_greedy_default_test() ->
+    with_model(#{stub_draft_variant => dspark}, fun(Id) ->
+        Opts = #{response_tokens => 8},
+        Prompt = <<"test the head">>,
+        {ok, Auto} = erllama:complete(Id, Prompt, Opts),
+        #{rounds := Rounds, accepted := Accepted} = maps:get(speculative, Auto),
+        ?assert(Rounds > 0),
+        ?assert(Accepted > 0),
+        lists:foreach(
+            fun(Extra) ->
+                {ok, Plain} = erllama:complete(Id, Prompt, maps:merge(Opts, Extra)),
+                ?assertNot(maps:is_key(speculative, Plain))
+            end,
+            [#{speculative => false}, #{temperature => 0.8}]
+        ),
+        ?assertMatch(
+            {error, {invalid_option, speculative, _}},
+            erllama:complete(Id, Prompt, Opts#{speculative => #{type => dspark, n_max => 3}})
+        )
+    end).
+
+dspark_resumes_when_alone_test() ->
+    with_model(
+        #{stub_draft_variant => dspark, context_opts => #{n_seq_max => 2}, step_delay_ms => 10},
+        fun(Id) ->
+            {ok, Short} = erllama:stream(Id, <<"one">>, #{response_tokens => 4}),
+            {ok, Long} = erllama:stream(Id, <<"two">>, #{response_tokens => 20}),
+            {_, S} = collect_stream(Short, 5000),
+            {Out, L} = collect_stream(Long, 5000),
+            ?assertEqual(20, length(Out)),
+            ?assertMatch(#{rounds := 0}, maps:get(speculative, S)),
+            ?assert(maps:get(rounds, maps:get(speculative, L)) > 0)
+        end
+    ).
+
 streaming_events_and_stats_test() ->
     with_model(#{}, fun(Id) ->
         {ok, Ref} = erllama:stream(Id, <<"stream me now">>, #{

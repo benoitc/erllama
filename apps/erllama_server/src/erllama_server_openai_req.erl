@@ -440,10 +440,10 @@ spec_opts(#{<<"speculative">> := #{} = M}, Opts) ->
     Known = #{
         <<"type">> => type, <<"n_max">> => n_max, <<"n_match">> => n_match, <<"n_min">> => n_min
     },
-    Types = #{<<"mtp">> => mtp, <<"ngram_mod">> => ngram_mod},
+    Types = #{<<"dspark">> => dspark, <<"mtp">> => mtp, <<"ngram_mod">> => ngram_mod},
     case [K || K <- maps:keys(M), not maps:is_key(K, Known)] of
         [] when is_map_key(<<"type">>, M), not is_map_key(map_get(<<"type">>, M), Types) ->
-            bad(<<"speculative type must be mtp or ngram_mod">>, <<"speculative">>);
+            bad(<<"speculative type must be dspark, mtp or ngram_mod">>, <<"speculative">>);
         [] ->
             Spec = maps:fold(
                 fun

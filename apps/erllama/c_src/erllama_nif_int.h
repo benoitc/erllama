@@ -315,8 +315,12 @@ int erllama_ctx_seq_rm(ErlNifEnv *env, erllama_context_t *c, int seq, int p0, in
 /* MTP drafting (erllama_nif_mtp.c). The hooks take c->mu held. */
 int erllama_mtp_nif_load(ErlNifEnv *env);
 void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct erllama_batch *b);
+/* NULL for ordinary/MTP contexts. Identity may be NULL for an anonymous
+ * low-level DSpark handle, which cannot consume or publish a checkpoint. */
+struct erllama_mtp *erllama_ctx_dspark(erllama_context_t *c, const uint8_t **identity);
 void erllama_ctx_mtp_seq_reset(erllama_context_t *c, int seq);
 void erllama_ctx_mtp_release(ErlNifEnv *env, erllama_context_t *c);
+ERL_NIF_TERM nif_draft_variant(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_mtp_new(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_mtp_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_mtp_stats(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
