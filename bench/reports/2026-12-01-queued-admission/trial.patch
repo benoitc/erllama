@@ -1,0 +1,54 @@
+diff --git a/apps/erllama/src/erllama_model.erl b/apps/erllama/src/erllama_model.erl
+index 5476d91..f100342 100644
+--- a/apps/erllama/src/erllama_model.erl
++++ b/apps/erllama/src/erllama_model.erl
+@@ -3424,7 +3424,7 @@ tick_after_step(Data, PreFinishers, Actions0) ->
+     %% Mark requests that hit terminal conditions in this tick.
+     Data1 = mark_terminal(Data),
+     {Data2, Actions1} = finish_marked_reqs(Data1, Actions0),
+-    {Data3, Actions2} = dispatch_pending_admits(Data2, Actions1),
++    {Data3, Actions2} = dispatch_pending_admits(probe_admission(Data2), Actions1),
+     %% Pre-finishers were marked before the step (e.g. cancel hit). They
+     %% are already drained inside finish_marked_reqs, so PreFinishers
+     %% is just informational.
+@@ -4178,5 +4178,40 @@ dispatch_pending_admits(Data, Actions) ->
+             end
+     end.
+
++probe_admission(Data = #data{idle_seq_ids = [_, _ | _] = Idle, pending = [_, _ | _] = Pending}) ->
++    Window = lists:sublist(Pending, 8),
++    N = length(Idle),
++    Policy = maps:get(probe_admission, Data#data.policy, fifo),
++    Chosen = case Policy of
++        matched -> match_waiters(Window, N);
++        fifo -> Window
++    end,
++    case whereis(queue_probe) of
++        undefined -> ok;
++        Pid -> Pid ! {cohort, N, [probe_len(I) || I <- Window], [probe_len(I) || I <- lists:sublist(Chosen, N)]}
++    end,
++    Data#data{pending = Chosen ++ lists:nthtail(length(Window), Pending)};
++probe_admission(Data) -> Data.
++
++match_waiters(Window, N) when length(Window) =< N -> Window;
++match_waiters(Window, 0) -> Window;
++match_waiters([Head | Rest], N) ->
++    case probe_len(Head) of
++        0 -> [Head | Rest];
++        L ->
++            Affinity = [I || I <- Rest, probe_len(I) =:= L],
++            Selected = lists:sublist(Affinity, N - 1),
++            [Head | Selected] ++ match_waiters(Rest -- Selected, N - length(Selected) - 1)
++    end.
++
++probe_len({infer, _, Tokens, Params, _}) when is_list(Tokens), not is_map_key(session_id, Params),
++                                                not is_map_key(parent_key, Params), not is_map_key(media, Params) ->
++    probe_len(Tokens, 0);
++probe_len(_) -> 0.
++
++probe_len([], N) -> N;
++probe_len([_|T], N) when N < 128 -> probe_len(T, N + 1);
++probe_len(_, _) -> 0.
++
+ enqueue(Item, Data) ->
+     Data#data{pending = Data#data.pending ++ [Item]}.
