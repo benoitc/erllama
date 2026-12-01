@@ -554,6 +554,7 @@ static ErlNifFunc nif_funcs[] = {
     {"nif_spec_accept", 3, nif_spec_accept, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_spec_free",   1, nif_spec_free,   ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_spec_step",   4, nif_spec_step,   ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"nif_draft_variant", 1, nif_draft_variant, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_mtp_new",     3, nif_mtp_new,     ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_mtp_step",    5, nif_mtp_step,    ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"nif_mtp_stats",   1, nif_mtp_stats,   ERL_NIF_DIRTY_JOB_CPU_BOUND},

@@ -121,7 +121,8 @@
     fingerprint = undefined :: binary() | undefined,
     %% The model whose MTP head drafts for `speculative => #{type =>
     %% mtp}' (`draft_model' in the config), on this process's GPU.
-    draft = undefined :: erllama_nif:model_ref() | undefined
+    draft = undefined :: erllama_nif:model_ref() | undefined,
+    draft_identity = undefined :: <<_:256>> | undefined
 }).
 
 init(Config0) ->
@@ -259,8 +260,8 @@ open_context(Model, Config, MOpts, Family, FitInfo) ->
                         Model, Ctx, Config, MOpts, COpts, Family, FitInfo, Mtmd, MtmdCaps
                     ),
                     case open_draft(Config) of
-                        {ok, Draft} ->
-                            {ok, S#s{draft = Draft}};
+                        {ok, Draft, Identity} ->
+                            {ok, S#s{draft = Draft, draft_identity = Identity}};
                         {error, _} = E ->
                             terminate(S),
                             E
@@ -300,14 +301,31 @@ open_mtmd(Model, Config) ->
 open_draft(Config) ->
     case maps:get(draft_model, Config, undefined) of
         undefined ->
-            {ok, undefined};
+            {ok, undefined, undefined};
         Path ->
             MOpts = maps:merge(#{n_gpu_layers => -1}, maps:get(draft_model_opts, Config, #{})),
             case erllama_nif:load_model(Path, MOpts#{load_mtp => true}) of
-                {ok, M} -> {ok, M};
-                {ok, M, _Fit} -> {ok, M};
+                {ok, M} -> draft_identity(M, Path);
+                {ok, M, _Fit} -> draft_identity(M, Path);
                 {error, Why} -> {error, {draft_model, Why}}
             end
+    end.
+
+draft_identity(Model, Path) ->
+    case erllama_nif:draft_variant(Model) of
+        dspark ->
+            case erllama_fingerprint:derive(Path, safe) of
+                {ok, Id} ->
+                    {ok, Model, Id};
+                {error, Why} ->
+                    _ = erllama_nif:free_model(Model),
+                    {error, {draft_fingerprint, Why}}
+            end;
+        {error, _} = E ->
+            _ = erllama_nif:free_model(Model),
+            E;
+        _ ->
+            {ok, Model, undefined}
     end.
 
 %% With `fit => #{n_ctx => auto}` and a successful fit, the chosen
@@ -539,15 +557,26 @@ spec_supported(#s{} = S) ->
 %% model's MTP head; it drafts inside spec_step, after sampling the
 %% token it drafts from, so the draft is `{mtp, MaxDraft}' there, and
 %% it learns what was accepted there too.
+spec_new(#s{ctx = C, draft = D, draft_identity = Id}, #{type := dspark, n_max := N}) when
+    is_binary(Id)
+->
+    new_head(C, D, #{n_max => N, dspark_checkpoint_id => Id});
+spec_new(#s{}, #{type := dspark}) ->
+    {error, no_dspark_head};
+spec_new(#s{draft_identity = Id}, #{type := mtp}) when is_binary(Id) ->
+    {error, no_mtp_head};
 spec_new(#s{draft = undefined}, #{type := mtp}) ->
     {error, no_draft_model};
 spec_new(#s{ctx = C, draft = D}, #{type := mtp} = Cfg) ->
-    case erllama_nif:mtp_new(C, D, maps:with([n_max], Cfg)) of
-        {ok, Ref} -> {ok, {mtp, Ref}};
-        {error, _} = E -> E
-    end;
+    new_head(C, D, maps:with([n_max], Cfg));
 spec_new(#s{}, Cfg) ->
     erllama_nif:spec_new(Cfg).
+
+new_head(C, D, Opts) ->
+    case erllama_nif:mtp_new(C, D, Opts) of
+        {ok, Ref} -> {ok, {mtp, Ref}};
+        {error, _} = E -> E
+    end.
 
 spec_begin(#s{}, {mtp, _}, _SeqId, _PromptTokens) ->
     ok;
@@ -567,6 +596,8 @@ spec_free(#s{}, {mtp, Ref}) ->
 spec_free(#s{}, SpecRef) ->
     erllama_nif:spec_free(SpecRef).
 
+spec_step(#s{ctx = C}, SamplerRef, SeqId, {dspark, {mtp, Ref}, MaxDraft}) ->
+    erllama_nif:mtp_step_counted(C, SamplerRef, Ref, SeqId, MaxDraft);
 spec_step(#s{ctx = C}, SamplerRef, SeqId, {mtp, {mtp, Ref}, MaxDraft}) ->
     erllama_nif:mtp_step(C, SamplerRef, Ref, SeqId, MaxDraft);
 spec_step(#s{ctx = C}, SamplerRef, SeqId, Draft) ->
@@ -682,21 +713,29 @@ extra_metadata(
         fit_info = FitInfo,
         context_opts = COpts,
         fingerprint = Fp,
+        draft_identity = DraftId,
         mtmd_caps = Caps
     }
 ) ->
-    Meta = #{
+    Base = #{
         model_size_bytes => SB,
         total_layers => TL,
         n_gpu_layers => NL,
         family => Family,
         kv_format => kv_format(COpts)
     },
+    Meta = draft_metadata(Base, DraftId),
     lists:foldl(
         fun put_defined/2,
         Meta,
         [{fingerprint, Fp}, {fit, FitInfo}, {mmproj, Caps}]
     ).
+
+draft_metadata(Meta, undefined) ->
+    Meta;
+draft_metadata(#{kv_format := Fmt} = Meta, <<Id:32/binary>>) ->
+    Digest = binary:encode_hex(Id, lowercase),
+    Meta#{draft_variant => dspark, kv_format := <<Fmt/binary, "/dspark-v1=", Digest/binary>>}.
 
 %% Optional metadata keys are left out rather than set to `undefined`.
 put_defined({_Key, undefined}, Meta) -> Meta;

@@ -1,13 +1,8 @@
 /* Copyright (c) 2026 Benoit Chesneau. Licensed under the MIT License.
  * See the LICENSE file at the project root. */
 
-/* A C surface over llama.cpp's MTP drafter (common/speculative.h,
- * COMMON_SPECULATIVE_TYPE_DRAFT_MTP), for erllama_nif_mtp.c. The
- * drafter reads the target context's nextn embeddings after every
- * target decode (erllama_mtp_process) and proposes the tokens after a
- * known one from a draft model's MTP head, in a context of its own on
- * this process's GPU. Every call is noexcept; the caller serialises
- * them under the target context's lock. */
+/* The caller serialises MTP and DSpark operations under the target
+ * context's lock. The drafter lives on the serving rank. */
 #ifndef ERLLAMA_MTP_H
 #define ERLLAMA_MTP_H
 
@@ -22,6 +17,13 @@ extern "C" {
 
 struct erllama_mtp;
 
+enum erllama_draft_variant { ERLLAMA_DRAFT_NONE, ERLLAMA_DRAFT_MTP, ERLLAMA_DRAFT_DSPARK };
+enum erllama_draft_variant erllama_mtp_model_variant(const struct llama_model *model);
+int erllama_mtp_is_dspark(const struct erllama_mtp *m);
+const int32_t *erllama_mtp_target_layers(const struct erllama_mtp *m, uint32_t *count);
+int erllama_mtp_target_layer(struct llama_context *tgt, int32_t layer, int on);
+void erllama_mtp_disable_target(const struct erllama_mtp *m);
+
 typedef struct {
     uint64_t process_calls;
     uint64_t process_failures;
@@ -30,14 +32,12 @@ typedef struct {
     uint64_t draft_us;
 } erllama_mtp_counters_t;
 
-/* A drafter of `n_max' tokens a round on `tgt' with `draft' (a model
- * loaded with its MTP layers). Turns on the target's unmasked nextn
- * embeddings. NULL with *why set on failure. */
+/* Enables the target outputs required by the loaded head. Returns NULL
+ * with a reason on failure. Split DSpark heads own their embeddings and output. */
 struct erllama_mtp *erllama_mtp_new(struct llama_model *draft, struct llama_context *tgt,
-                                    int32_t n_max, const char **why);
+                                    int32_t n_max, int split, const char **why);
 
-/* Frees the drafter and its context; the target keeps its nextn
- * embeddings until erllama_mtp_target_nextn(tgt, 0). */
+/* Disable target outputs before freeing the drafter while its target is live. */
 void erllama_mtp_free(struct erllama_mtp *m);
 
 /* Turn the target's unmasked nextn embeddings on or off (the other
@@ -46,8 +46,8 @@ void erllama_mtp_target_nextn(struct llama_context *tgt, int on);
 
 /* After the target decoded `b': feed the drafter, first dropping what
  * its own context holds at or after each sequence's first position in
- * `b' (its draft steps, or a target that went back). A failure only
- * makes later drafts worse; it is counted, never fatal. */
+ * `b' (its draft steps, or a target that went back). A DSpark sequence
+ * with a gap resumes ordinary decode until its features are restored. */
 void erllama_mtp_process(struct erllama_mtp *m, const struct erllama_batch *b);
 
 /* Up to `n_max' tokens after `id_last' at position `pos0' of `seq'
@@ -78,6 +78,15 @@ void erllama_mtp_counters(const struct erllama_mtp *m, erllama_mtp_counters_t *o
  * optionally after filters that keep it), so a draft can be verified
  * by argmax. */
 int erllama_mtp_chain_is_greedy(struct llama_sampler *chain);
+
+/* Draft KV + per-sequence Markov features on the serving rank. The caller
+ * holds the target context lock and supplies its committed end position. */
+int erllama_dspark_state_sizes(struct erllama_mtp *m, int seq, int end, size_t *kv, size_t *aux);
+int erllama_dspark_state_write(struct erllama_mtp *m, int seq, int end, uint8_t *kv, size_t nkv,
+                              uint8_t *aux, size_t naux);
+int erllama_dspark_state_read(struct erllama_mtp *m, int seq, int end, const uint8_t *kv, size_t nkv,
+                             const uint8_t *aux, size_t naux);
+int erllama_dspark_seq_copy(struct erllama_mtp *m, int src, int dst, int end);
 
 #ifdef __cplusplus
 }

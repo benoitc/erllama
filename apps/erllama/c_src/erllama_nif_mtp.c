@@ -55,6 +55,8 @@ typedef struct erllama_mtp_res {
     erllama_context_t *ctx_res;  /* keep_resource'd */
     erllama_model_t *draft_res;  /* keep_resource'd, counted as a context */
     struct erllama_mtp *m;       /* NULL once detached */
+    uint8_t checkpoint_id[32];
+    int has_checkpoint_id;
     uint64_t rounds;
     uint64_t drafted;
     uint64_t accepted;
@@ -87,6 +89,25 @@ static void send_nextn(ErlNifEnv *env, erllama_context_t *c, int on) {
     }
 }
 
+static void target_outputs(ErlNifEnv *env, erllama_context_t *c, struct erllama_mtp *m, int on) {
+    if (!on) {
+        erllama_mtp_disable_target(m);
+    }
+    if (!erllama_mtp_is_dspark(m)) {
+        send_nextn(env, c, on);
+        return;
+    }
+    uint32_t count;
+    const int32_t *layers = erllama_mtp_target_layers(m, &count);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (c->tp_sink_set) {
+            ErlNifEnv *menv = enif_alloc_env();
+            erllama_tp_send(env, c, menv, enif_make_tuple3(menv, enif_make_atom(menv, "draft_layer"),
+                                                           enif_make_int(menv, layers[i]), enif_make_int(menv, on)));
+        }
+    }
+}
+
 /* Caller holds c->mu. Frees the drafter; with `target' still live,
  * turns its nextn embeddings off on every rank. */
 static void mtp_detach_locked(ErlNifEnv *env, erllama_mtp_res_t *r) {
@@ -94,14 +115,13 @@ static void mtp_detach_locked(ErlNifEnv *env, erllama_mtp_res_t *r) {
     if (!r->m) {
         return;
     }
+    if (c->ctx) {
+        target_outputs(env, c, r->m, 0);
+    }
     erllama_mtp_free(r->m);
     r->m = NULL;
     if (c->mtp == r) {
         c->mtp = NULL;
-    }
-    if (c->ctx) {
-        erllama_mtp_target_nextn(c->ctx, 0);
-        send_nextn(env, c, 0);
     }
     context_drops_model(r->draft_res);
 }
@@ -136,6 +156,14 @@ void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct erllama_bat
     }
 }
 
+struct erllama_mtp *erllama_ctx_dspark(erllama_context_t *c, const uint8_t **identity) {
+    if (!c->mtp || !erllama_mtp_is_dspark(c->mtp->m)) {
+        return NULL;
+    }
+    *identity = c->mtp->has_checkpoint_id ? c->mtp->checkpoint_id : NULL;
+    return c->mtp->m;
+}
+
 void erllama_ctx_mtp_seq_reset(erllama_context_t *c, int seq) {
     if (c->mtp && c->mtp->m) {
         erllama_mtp_seq_rm(c->mtp->m, seq, 0, -1);
@@ -148,12 +176,36 @@ void erllama_ctx_mtp_release(ErlNifEnv *env, erllama_context_t *c) {
     }
 }
 
+ERL_NIF_TERM nif_draft_variant(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
+    (void) argc;
+    erllama_model_t *model;
+    if (!enif_get_resource(env, argv[0], MODEL_RT, (void **) &model)) {
+        return enif_make_badarg(env);
+    }
+    if (!erllama_lock_model(model)) {
+        return erllama_error(env, atom_released);
+    }
+    enum erllama_draft_variant variant = erllama_mtp_model_variant(model->model);
+    pthread_mutex_unlock(&model->mu);
+    switch (variant) {
+    case ERLLAMA_DRAFT_DSPARK: return enif_make_atom(env, "dspark");
+    case ERLLAMA_DRAFT_MTP:    return enif_make_atom(env, "mtp");
+    default:                   return enif_make_atom(env, "none");
+    }
+}
+
 ERL_NIF_TERM nif_mtp_new(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     (void) argc;
     erllama_context_t *c;
     erllama_model_t *dm;
     if (!enif_get_resource(env, argv[0], CTX_RT, (void **) &c) ||
         !enif_get_resource(env, argv[1], MODEL_RT, (void **) &dm) || !enif_is_map(env, argv[2])) {
+        return enif_make_badarg(env);
+    }
+    ErlNifBinary id = {0};
+    ERL_NIF_TERM id_term;
+    if (enif_get_map_value(env, argv[2], enif_make_atom(env, "dspark_checkpoint_id"), &id_term) &&
+        (!enif_inspect_binary(env, id_term, &id) || id.size != 32)) {
         return enif_make_badarg(env);
     }
     int32_t n_max = 2;
@@ -178,17 +230,19 @@ ERL_NIF_TERM nif_mtp_new(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         return erllama_error(env, atom_oom);
     }
     memset(r, 0, sizeof(*r));
+    if (id.size) {
+        memcpy(r->checkpoint_id, id.data, id.size);
+        r->has_checkpoint_id = 1;
+    }
     const char *why = "exception";
-    r->m = erllama_mtp_new(dm->model, c->ctx, n_max, &why);
+    r->m = erllama_mtp_new(dm->model, c->ctx, n_max, ERLLAMA_IS_TP(c), &why);
     if (!r->m) {
         pthread_mutex_unlock(&dm->mu);
         pthread_mutex_unlock(&c->mu);
         enif_release_resource(r);
         return erllama_error(env, enif_make_atom(env, why));
     }
-    /* The drafter turned on the target's nextn embeddings: the other
-     * ranks do the same before the next batch. */
-    send_nextn(env, c, 1);
+    target_outputs(env, c, r->m, 1);
     dm->active_contexts++;
     enif_keep_resource(dm);
     r->draft_res = dm;
@@ -526,8 +580,8 @@ ERL_NIF_TERM nif_mtp_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         list = enif_make_list_cell(env, enif_make_int(env, committed[i]), list);
     }
     return enif_make_tuple2(env, atom_ok,
-                            enif_make_tuple4(env, enif_make_atom(env, "spec"), list,
-                                             enif_make_int(env, eog), enif_make_int(env, n_acc)));
+                            enif_make_tuple5(env, enif_make_atom(env, "spec"), list, enif_make_int(env, eog),
+                                             enif_make_int(env, n_acc), enif_make_int(env, n_draft)));
 }
 
 /* =========================================================================

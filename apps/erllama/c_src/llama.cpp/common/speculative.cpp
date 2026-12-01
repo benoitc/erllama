@@ -1125,7 +1125,7 @@ protected:
             const bool ascending = std::adjacent_find(target_layer_ids, target_layer_ids + target_layer_ids_n,
                     [](int32_t a, int32_t b) { return a >= b; }) == target_layer_ids + target_layer_ids_n;
 
-            use_dev_features = opt.dev_features && ascending && (env == nullptr || atoi(env) != 0);
+            use_dev_features = this->params.device_features && opt.dev_features && ascending && (env == nullptr || atoi(env) != 0);
             if (use_dev_features) {
                 llama_set_embeddings_layer_inp_dev(ctx_tgt, true);
                 use_dev_features = llama_supports_embd_row(ctx_dft);
@@ -1466,6 +1466,73 @@ protected:
     }
 
 public:
+    // The draft KV contains projected attention features. The Inkling2 Markov
+    // head also needs the pre-projection feature of the last committed token.
+    bool get_state(llama_seq_id seq_id, std::vector<uint8_t> & data) const override {
+        if (seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
+            return false;
+        }
+        // Only the greedy DSpark state is serialised.
+        if (has_markov_context && draw_seed[seq_id] != -1) {
+            return false;
+        }
+        const llama_pos end = llama_memory_seq_pos_max(llama_get_memory(params.ctx_dft), seq_id);
+        if (has_markov_context && end >= 0 && !get_context_state(seq_id, end)) {
+            return false;
+        }
+        const size_t width = (size_t) n_embd_dec * sizeof(float);
+        const size_t base = (size_t) seq_id * ctx_rows;
+        data.assign(1 + ctx_rows * (sizeof(llama_pos) + width), 0);
+        data[0] = 1;
+        uint8_t * out = data.data() + 1;
+        for (size_t i = 0; i < ctx_rows; ++i) {
+            const llama_pos pos = ctx_pos[base+i];
+            const bool live = pos >= 0 && pos <= end && end - pos < (llama_pos) ctx_rows;
+            const llama_pos stored = live ? pos : -1;
+            memcpy(out, &stored, sizeof(stored));
+            if (live) {
+                memcpy(out + sizeof(stored), ctx_embd.data() + (base+i) * n_embd_dec, width);
+            }
+            out += sizeof(stored) + width;
+        }
+        return true;
+    }
+
+    void set_state(llama_seq_id seq_id, const std::vector<uint8_t> & data) override {
+        if (seq_id < 0 || seq_id >= (llama_seq_id) n_seq) {
+            throw std::invalid_argument("invalid DSpark sequence");
+        }
+        const size_t base = (size_t) seq_id * ctx_rows;
+        if (has_markov_context) {
+            std::fill_n(ctx_pos.begin() + base, ctx_rows, -1);
+            draw_seed[seq_id] = -1;
+        }
+        if (data.empty()) {
+            return; // hard reset
+        }
+        const size_t width = (size_t) n_embd_dec * sizeof(float);
+        if (data.size() != 1 + ctx_rows * (sizeof(llama_pos) + width) || data[0] != 1) {
+            throw std::invalid_argument("invalid DSpark context features");
+        }
+        const llama_pos end = llama_memory_seq_pos_max(llama_get_memory(params.ctx_dft), seq_id);
+        const uint8_t * in = data.data() + 1;
+        for (size_t i = 0; i < ctx_rows; ++i) {
+            llama_pos pos;
+            memcpy(&pos, in, sizeof(pos));
+            if (pos != -1) {
+                if (pos < 0 || pos > end || end - pos >= (llama_pos) ctx_rows || (size_t) pos % ctx_rows != i) {
+                    throw std::invalid_argument("invalid DSpark feature position");
+                }
+                memcpy(ctx_embd.data() + (base+i) * n_embd_dec, in + sizeof(pos), width);
+                ctx_pos[base+i] = pos;
+            }
+            in += sizeof(pos) + width;
+        }
+        if (has_markov_context && end >= 0 && !get_context_state(seq_id, end)) {
+            throw std::invalid_argument("missing DSpark anchor");
+        }
+    }
+
     void begin(llama_seq_id seq_id, const llama_tokens & prompt) override {
         // the markov context draws: reseed per request rather than per round, or two identical requests differ
         if (has_markov_context && seq_id >= 0 && seq_id < (llama_seq_id) n_seq) {

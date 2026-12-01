@@ -16,6 +16,7 @@ suites are relative to the hosts' home unless absolute.
 | Suite | What it checks | Environment | Needs |
 |---|---|---|---|
 | `erllama_real_model_SUITE` | Load and free, tokenize and decode, `kv_pack`/`kv_unpack` round trip, cold then warm completion and the warm speed-up, longest-prefix resume, chat templates, grammars and samplers, logprobs, chunked prefill, `verify/4`, ngram speculation, `continue/3`, device and placement options, shared reads during generation and unload | `LLAMA_TEST_MODEL` | a small GGUF (TinyLlama) |
+| `erllama_dspark_checkpoint_SUITE` | Restore a prefix, compare the greedy draft after resuming, fork it to another slot, and reject mismatched or damaged checkpoints | `ERLLAMA_DSPARK_TARGET` + `ERLLAMA_DSPARK_HEAD` | a matching GGUF pair that fits in system RAM, uses CPU |
 | `erllama_chat_SUITE` | The chat autoparser NIF: templates, apply then parse, partial parse, tool, JSON-schema and thinking grammars | `LLAMA_TEST_MODEL` | the same GGUF |
 | `erllama_stale_logits_SUITE` | A sequence left out of a decode answers `{error, stale_logits}`, and re-decoding its last token gives the token it would have emitted | `LLAMA_TEST_MODEL` | the same GGUF |
 | `erllama_nif_tests` (EUnit, gated cases) | `step` without a prefill answers `no_logits`, context and batch overflow guards, bad chat content, split and device options, and the prefill fuzz property | `LLAMA_TEST_MODEL` | the same GGUF |

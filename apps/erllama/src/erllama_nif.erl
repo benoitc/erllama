@@ -70,8 +70,10 @@
     spec_accept/3,
     spec_free/1,
     spec_step/4,
+    draft_variant/1,
     mtp_new/3,
     mtp_step/5,
+    mtp_step_counted/5,
     mtp_step_batch/4,
     mtp_stats/1,
     mtp_free/1,
@@ -629,10 +631,11 @@ spec_free(Spec) ->
 spec_step(Ctx, Sampler, SeqId, Draft) when is_list(Draft), Draft =/= [] ->
     nif_spec_step(Ctx, Sampler, SeqId, Draft).
 
-%% Experimental. An MTP drafter on `Ctx' from `DraftModel' (loaded
-%% with `load_mtp => true'), proposing up to `n_max' (default 2) tokens
-%% a round; see nif_mtp_step in c_src/erllama_nif_mtp.c. One per
-%% context; it turns on the context's nextn embeddings.
+-spec draft_variant(model_ref()) -> mtp | dspark | none | {error, released}.
+draft_variant(Model) -> nif_draft_variant(Model).
+
+%% Attach the loaded draft head to this context. MTP reads nextn embeddings,
+%% DSpark reads the target layers identified in the draft GGUF.
 -spec mtp_new(context_ref(), model_ref(), map()) -> {ok, mtp_ref()} | {error, term()}.
 mtp_new(Ctx, DraftModel, Opts) when is_map(Opts) -> nif_mtp_new(Ctx, DraftModel, Opts).
 
@@ -643,7 +646,18 @@ mtp_new(Ctx, DraftModel, Opts) when is_map(Opts) -> nif_mtp_new(Ctx, DraftModel,
 %% sampler (`{error, not_greedy}' otherwise).
 -spec mtp_step(context_ref(), sampler_ref(), mtp_ref(), non_neg_integer(), non_neg_integer()) ->
     {ok, {spec, [token_id()], 0 | 1, non_neg_integer()}} | {error, term()}.
-mtp_step(Ctx, Sampler, Mtp, SeqId, MaxDraft) -> nif_mtp_step(Ctx, Sampler, Mtp, SeqId, MaxDraft).
+mtp_step(Ctx, Sampler, Mtp, SeqId, MaxDraft) ->
+    case mtp_step_counted(Ctx, Sampler, Mtp, SeqId, MaxDraft) of
+        {ok, {spec, Tokens, Eog, Accepted, _}} -> {ok, {spec, Tokens, Eog, Accepted}};
+        {error, _} = E -> E
+    end.
+
+-spec mtp_step_counted(
+    context_ref(), sampler_ref(), mtp_ref(), non_neg_integer(), non_neg_integer()
+) ->
+    {ok, {spec, [token_id()], 0 | 1, non_neg_integer(), non_neg_integer()}} | {error, term()}.
+mtp_step_counted(Ctx, Sampler, Mtp, SeqId, MaxDraft) ->
+    nif_mtp_step(Ctx, Sampler, Mtp, SeqId, MaxDraft).
 
 %% One mtp_step/5 round for several sequences in one verify batch. Each
 %% item is `{Sampler, SeqId, Drafts}': `auto' (up to MaxDraft),
@@ -814,6 +828,7 @@ nif_spec_draft(_Spec, _SeqId, _IdLast, _Delta) -> erlang:nif_error(nif_not_loade
 nif_spec_accept(_Spec, _SeqId, _N) -> erlang:nif_error(nif_not_loaded).
 nif_spec_free(_Spec) -> erlang:nif_error(nif_not_loaded).
 nif_spec_step(_Ctx, _Sampler, _SeqId, _Draft) -> erlang:nif_error(nif_not_loaded).
+nif_draft_variant(_Model) -> erlang:nif_error(nif_not_loaded).
 nif_mtp_new(_Ctx, _Model, _Opts) -> erlang:nif_error(nif_not_loaded).
 nif_mtp_step(_Ctx, _Sampler, _Mtp, _SeqId, _MaxDraft) -> erlang:nif_error(nif_not_loaded).
 nif_mtp_step_batch(_Ctx, _Mtp, _Items, _MaxDraft) -> erlang:nif_error(nif_not_loaded).

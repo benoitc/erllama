@@ -287,6 +287,26 @@ head with the model as `draft_model` (a GGUF path) and, optionally,
 `draft_model_opts` (its load options; `load_mtp => true` is always
 set).
 
+For DeepSeek V4 Flash 0731, set `draft_model` to its matching, standalone
+DSpark GGUF. In the server's tensor-parallel model entry, set
+`group.draft_model` to a local path on rank 0. If the head shares its
+embedding and output tensors with the target, assemble the standalone file
+from the repository root before loading it:
+
+```sh
+python3 bench/reports/2026-11-25-deepseek-dspark/probe/weights.py head.gguf target.gguf head-standalone.gguf
+```
+
+Prefix checkpoints carry the target KV and the head's per-sequence state.
+Changing the head starts a separate cache namespace. A lone greedy request with thinking off
+can then draft up to two guesses per round. Set `speculative => false`
+on a request to decode ordinarily, or `#{type => dspark, n_max => 1}`
+to cap the round at one guess. Concurrent requests share ordinary decode
+steps. A remaining eligible request can draft again once it is alone.
+The target verifies the guesses in a batch. In the two-GB10 trial, both
+cold replies diverged from ordinary one-token greedy decoding. Use
+`speculative => false` when you need the ordinary decode path.
+
 | Key | Default | Meaning |
 |---|---|---|
 | `n_match` | 24 | Ngram only. Token window hashed for the lookup. Smaller windows draft more but mispredict more. |

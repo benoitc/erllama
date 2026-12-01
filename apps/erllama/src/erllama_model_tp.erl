@@ -194,8 +194,7 @@ reset_context(S) -> remote_state(S, reset_context, []).
 thinking_signature(_S, SeqId, Bytes) ->
     erllama_model_llama:thinking_signature(undefined, SeqId, Bytes).
 
-%% Speculative decoding, MTP only (experimental): rank 0 drafts with the
-%% draft model's MTP head (`draft_model', loaded on rank 0's GPU) and
+%% Rank 0 drafts with the configured MTP or DSpark head and
 %% verifies on the split model, so every round is one batch on every
 %% rank. A hybrid model needs `n_rs_seq' >= the draft length on every
 %% rank to take a rejected draft back.
@@ -204,7 +203,7 @@ spec_supported(S) ->
         true -> true;
         _ -> false
     end.
-spec_new(S, #{type := mtp} = Cfg) -> remote(S, spec_new, [Cfg]);
+spec_new(S, #{type := Type} = Cfg) when Type =:= mtp; Type =:= dspark -> remote(S, spec_new, [Cfg]);
 spec_new(_S, _Cfg) -> {error, not_supported}.
 spec_begin(S, Ref, SeqId, Prompt) -> remote(S, spec_begin, [Ref, SeqId, Prompt]).
 spec_draft(S, Ref, SeqId, IdLast, Delta) -> remote(S, spec_draft, [Ref, SeqId, IdLast, Delta]).

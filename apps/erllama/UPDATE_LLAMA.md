@@ -41,6 +41,12 @@ order, to the extracted tarball before copying it:
 - The [FP32 logits patch](scripts/patches/cuda-fp32-logits.patch) exposes
   an explicit FP32 NCCL sum for the final vocabulary scores. The graph's
   normal reduction still uses the upstream precision heuristic.
+- [dspark-host-features.patch](scripts/patches/dspark-host-features.patch)
+  lets rank 0 pass its target feature rows to the standalone DSpark head on its own GPU.
+- [dspark-context-checkpoint.patch](scripts/patches/dspark-context-checkpoint.patch)
+  saves and restores the DSpark Markov feature rows for one sequence.
+  Check `erllama_dspark_checkpoint_SUITE` with a matching target and head
+  before dropping it on a vendor update.
 - [hybrid-k-graph-reuse.patch](scripts/patches/hybrid-k-graph-reuse.patch)
   checks the dense attention mask built for the hybrid K-only input, so
   GLM can reuse its decode graph with unified KV and fused K/V rows
