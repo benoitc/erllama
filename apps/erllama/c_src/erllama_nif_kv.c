@@ -59,8 +59,8 @@ static void put_size(uint8_t *p, size_t size) {
 }
 
 static int dspark_sizes(const ErlNifBinary *in, const uint8_t *identity, size_t sizes[3]) {
-    if (!identity || in->size < DSPARK_HEADER || memcmp(in->data, dspark_magic, 8) ||
-        memcmp(in->data + 8, identity, 32)) {
+    if (!identity || in->size < DSPARK_HEADER || memcmp(in->data, dspark_magic, 8) != 0 ||
+        memcmp(in->data + 8, identity, 32) != 0) {
         return 0;
     }
     const uint8_t *p = in->data + 40;
