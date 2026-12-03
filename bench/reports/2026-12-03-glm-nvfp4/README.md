@@ -23,10 +23,17 @@ The candidate uses NVIDIA revision `76348ddb2be2e35e39ecfc00e75dc07703f4f3d5` un
 
 The next window uses both models on exactly the candidate binary. For each model run one warm-up and three uninstrumented four-user streaming HTTP repeats with the original prompts, 250 visible tokens, cold cache, one guess, four slots and two rollback snapshots. Collect per-request timings and draft counters, rank reduction counts and two separate steady eight-row Nsight profiles per model. Identify the indexed MoE gate/up and down kernels from the traces. Upstream PR #32610 covers dense few-row MMQ. [HTTP harness](matched/nv_matched.erl)
 
-## Quality decision pending
+## Frozen qualification rules
 
-The existing frozen set covers chat, code, multilingual and long-context text. For each workload the upper end of its paired 95% interval must be at most +0.02 nats/token. The equally weighted overall mean difference must be at most +0.01. The release owner still needs to set the fixed-history greedy-agreement and task-evaluation tolerances. The proposal is ≥95% pooled greedy agreement, ≥90% agreement in each workload and at most a two-percentage-point reduction in next-token top-1 accuracy in each workload. No quality run or timed comparison has started. [Original quality method](../../../scripts/glm_quality/ACCEPTANCE.md)
+The release owner approved these rules in v20 before the matched benchmark or quality scoring. The Q4_K and NVFP4 arms use identical token histories on the frozen chat, code, multilingual and long-context scoring spans. The frozen set SHA-256 is `6fa7e227d33c555782ba222a89f061d4299d9a95126ce7316096bca0d75678e0`. [Scoring method](../../../scripts/glm_quality/ACCEPTANCE.md)
 
-Serving qualification requires at least 1.03 times same-window Q4_K throughput and all quality and correctness gates. The standing four-user comparison is still 47.71 tok/s for erllama and 60.81 for TensorFold.
+| Gate | Passing result |
+| --- | --- |
+| Negative log-likelihood | For each workload, the upper endpoint of the paired two-sided 95% t-interval across document means is ≤ +0.02 nats/token (NVFP4 minus Q4_K). The equally weighted overall mean difference is ≤ +0.01. |
+| Fixed-history greedy agreement | ≥95% pooled over scored positions and ≥90% in each workload. Log both models’ top two token IDs and their logit margins at every disagreement. Flag a disagreement for manual review if either margin exceeds 0.5. |
+| Next-token top-1 accuracy | Loss ≤2 percentage points in each workload. This screen is necessary. The separate frozen chat, code, multilingual and long-context task evaluations decide task quality. A missing task evaluation leaves qualification open. |
+| Serving | Four-user uninstrumented throughput ≥1.03× same-window Q4_K, with all quality and correctness gates green. |
+| Same-weight batching or kernel changes | 1,000/1,000 fixed-history decisions, 8/8 recurrent digests, checkpoint/resume, forced MTP accept/reject, cancellation and recorded-schedule rollback. Offline kernel replays must match archived fingerprints byte for byte before timing. |
+| Follower shutdown | Merge requires a fix with a regression case or evidence with a regression case that the CUDA error is benign at teardown. Performance collection may proceed independently. |
 
 The trial branch reproduces the pinned vendor tree with the eight erllama patches. On OTP 28.3.1 the eight local checks passed, including 786 EUnit tests, 14 properties and 186 Common Test cases. Default Common Test skipped 139 opt-in cases. Hardware coverage on this pin in this window covers the two-host smoke. Further hardware regression suites and quality scoring remain open.
