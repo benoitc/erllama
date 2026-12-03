@@ -48,7 +48,7 @@ diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
 +            const ggml_tensor * simple_tensor = ggml_backend_meta_buffer_simple_tensor(tensor, slot);
              ggml_backend_tensor_get(simple_tensor, data, offset, size);
          } break;
-         default: {
+         case GGML_BACKEND_SPLIT_AXIS_NONE: {
 @@ -2082,9 +2102,9 @@ static void ggml_backend_meta_get_tensor_async(ggml_backend_t backend, const ggm
              GGML_ASSERT(offset_j == chunk_size_full);
          } break;
@@ -61,4 +61,4 @@ diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
 +            const ggml_tensor * simple_tensor = ggml_backend_meta_buffer_simple_tensor(tensor, slot);
              ggml_backend_tensor_get_async(simple_backend, simple_tensor, data, offset, size);
          } break;
-         default: {
+         case GGML_BACKEND_SPLIT_AXIS_NONE: {

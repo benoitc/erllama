@@ -24,6 +24,9 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 URL="https://github.com/ggml-org/llama.cpp/archive/refs/tags/${TAG}.tar.gz"
+if [[ "$TAG" =~ ^[0-9a-f]{40}$ ]]; then
+    URL="https://github.com/ggml-org/llama.cpp/archive/${TAG}.tar.gz"
+fi
 echo "fetching $URL"
 curl -fsSL "$URL" | tar -xz -C "$WORK"
 # GitHub drops the leading `v' of a semver tag in the tarball's top dir.
@@ -31,6 +34,7 @@ SRC="$WORK/llama.cpp-${TAG#v}"
 for P in "$ROOT"/scripts/patches/*.patch; do
     patch -f -F 0 -p1 -d "$SRC" < "$P"
 done
+find "$SRC" -type f -name '*.orig' -delete
 
 # Paths we vendor wholesale.
 KEEP="cmake CMakeLists.txt common ggml include src LICENSE vendor tools/mtmd"
