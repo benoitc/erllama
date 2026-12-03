@@ -1,0 +1,48 @@
+[
+  {
+    "rank": 0,
+    "call": 141,
+    "layer": 18,
+    "pack_manifest": "a0dfd0c4005abf1c809ca9c29cab7de641b7b3d259cd5ca1ad832f721c3ae1b7",
+    "striped_native_sha256": [
+      "8fbc8b9c37badebd5d55016957f5d02010f9d905487b301913f4977e964ae308",
+      "0088e470f983a8cf791605c50ea6bd708524971f8c25891d182f6a300e217612"
+    ],
+    "routes_sha256": "64cefbaa61fbd082e04caade71030fa824772c32bb96f3bd328c4319f651a5d1",
+    "files": {
+      "call-141.down.native": "a6b49955db390cd7204c636ec3c862c344c56f39247f0c9c5ab92d529e924110",
+      "call-141.down.reordered": "a6b49955db390cd7204c636ec3c862c344c56f39247f0c9c5ab92d529e924110",
+      "call-141.down.wrong": "62dec4be0c2736cae95c5099cb1e6b6771aa8e4063f2e1d27891f144dc440460",
+      "call-141.native": "468820bef291d26e1283c0c4c5c9ec7c2d0342ea355c02b536f6228efb88d45d",
+      "call-141.ref": "468820bef291d26e1283c0c4c5c9ec7c2d0342ea355c02b536f6228efb88d45d",
+      "call-141.reordered": "468820bef291d26e1283c0c4c5c9ec7c2d0342ea355c02b536f6228efb88d45d",
+      "call-141.wrong": "8fbc8b9c37badebd5d55016957f5d02010f9d905487b301913f4977e964ae308"
+    },
+    "ggml_graph_output_floats": 262144,
+    "native_vs_striped_reordered_equal": true,
+    "wrong_striped_control_differs": true
+  },
+  {
+    "rank": 0,
+    "call": 166,
+    "layer": 43,
+    "pack_manifest": "789521f6533ec0601f24992153f6c31c65d95d4f40009904327b6657d1b9f165",
+    "striped_native_sha256": [
+      "1ec9317324fd5c5de122ac6a2aabdc5eb38a2d6ee5ad477194c8f0f54be0e88e",
+      "73721307a90afb37f96b7d6ea1596855c197f560a01521955435bc19ca236084"
+    ],
+    "routes_sha256": "8fca549d4979b9b71fa7b123fb4b343cc600973a8fb9bfed96eb2f619a6ba938",
+    "files": {
+      "call-166.down.native": "4f97389dcbfeb64a8ab0e1b3cac924bc1bb260dd11f12a32ca0d29fffbf8ea06",
+      "call-166.down.reordered": "4f97389dcbfeb64a8ab0e1b3cac924bc1bb260dd11f12a32ca0d29fffbf8ea06",
+      "call-166.down.wrong": "23cca6efaeadeceb778a1c5c4d46b57a93f0899e32284241dbdaa00dabf0993a",
+      "call-166.native": "872b06e97d45487c72f5eb1962976629898449f8cc01fabdf8bdb0e34599a9b3",
+      "call-166.ref": "872b06e97d45487c72f5eb1962976629898449f8cc01fabdf8bdb0e34599a9b3",
+      "call-166.reordered": "872b06e97d45487c72f5eb1962976629898449f8cc01fabdf8bdb0e34599a9b3",
+      "call-166.wrong": "1ec9317324fd5c5de122ac6a2aabdc5eb38a2d6ee5ad477194c8f0f54be0e88e"
+    },
+    "ggml_graph_output_floats": 262144,
+    "native_vs_striped_reordered_equal": true,
+    "wrong_striped_control_differs": true
+  }
+]

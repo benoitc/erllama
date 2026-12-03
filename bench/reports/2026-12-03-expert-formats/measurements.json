@@ -48,5 +48,15 @@
     ]
   },
   "native_values_tested": 6291456,
-  "replay_archive_sha256": "afa6160cc1618125951f5b719590ccdf72525116fb3c87664c601ed6cf6eff0e"
+  "replay_archive_sha256": "afa6160cc1618125951f5b719590ccdf72525116fb3c87664c601ed6cf6eff0e",
+  "k3_stock_q4_k_down": {
+    "layers": [
+      18,
+      43
+    ],
+    "ranks": 2,
+    "fp32_outputs_tested": 1048576,
+    "mismatches_contiguous": 0,
+    "mismatches_striped_control": 1048576
+  }
 }

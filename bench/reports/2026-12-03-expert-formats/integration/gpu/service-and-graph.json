@@ -1,0 +1,62 @@
+{
+  "text": "Mars",
+  "finish_reason": "stop",
+  "ranks": [
+    {
+      "rank": 0,
+      "observations": 119,
+      "successful_guarded_processes": 6,
+      "activity_counter_variation": {
+        "prompt_tokens_total": 0,
+        "generation_tokens_total": 0,
+        "request_latency_seconds_count": 0
+      },
+      "minimum_observed_memfree_bytes": 1497120768,
+      "minimum_observed_memavailable_bytes": 4703604736,
+      "log": [
+        "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 124544 MiB):",
+        "  Device 0: NVIDIA GB10, compute capability 12.1, VMM: yes, VRAM: 124544 MiB",
+        "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 124544 MiB):",
+        "  Device 0: NVIDIA GB10, compute capability 12.1, VMM: yes, VRAM: 124544 MiB",
+        "tensor,blk.18.ffn_down_exps.weight,36086821312,1358954496,37",
+        "operator,CUDA0,MUL_MAT_ID,680788224",
+        "output,native,262144,0",
+        "output,reordered,262144,0",
+        "output,wrong,262144,262144",
+        "tensor,blk.43.ffn_down_exps.weight,151518952000,1358954496,36",
+        "operator,CUDA0,MUL_MAT_ID,680788224",
+        "output,native,262144,0",
+        "output,reordered,262144,0",
+        "output,wrong,262144,262144"
+      ]
+    },
+    {
+      "rank": 1,
+      "observations": 118,
+      "successful_guarded_processes": 6,
+      "activity_counter_variation": {
+        "prompt_tokens_total": 0,
+        "generation_tokens_total": 0,
+        "request_latency_seconds_count": 0
+      },
+      "minimum_observed_memfree_bytes": 1502470144,
+      "minimum_observed_memavailable_bytes": 7247364096,
+      "log": [
+        "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 124544 MiB):",
+        "  Device 0: NVIDIA GB10, compute capability 12.1, VMM: yes, VRAM: 124544 MiB",
+        "ggml_cuda_init: found 1 CUDA devices (Total VRAM: 124544 MiB):",
+        "  Device 0: NVIDIA GB10, compute capability 12.1, VMM: yes, VRAM: 124544 MiB",
+        "tensor,blk.18.ffn_down_exps.weight,36086821312,1358954496,37",
+        "operator,CUDA0,MUL_MAT_ID,680788224",
+        "output,native,262144,0",
+        "output,reordered,262144,0",
+        "output,wrong,262144,262144",
+        "tensor,blk.43.ffn_down_exps.weight,151518952000,1358954496,36",
+        "operator,CUDA0,MUL_MAT_ID,680788224",
+        "output,native,262144,0",
+        "output,reordered,262144,0",
+        "output,wrong,262144,262144"
+      ]
+    }
+  ]
+}

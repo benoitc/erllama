@@ -5,12 +5,10 @@ The optional replay compares the stock Q4_K gate/up kernel with the Flash TP=2 E
 Run the following from the controller. Each job ID must be unique for a new reservation. Preparation builds the pinned Q4_K kernel on two CPU cores and verifies the ELF on both hosts. Validation verifies the rank weights, source hashes and shared route files on CPU. Resident mode runs probes in idle intervals with TensorFold deployed. Exclusive mode requires a separate serving window.
 
 ```sh
-bash launch.sh prepare <job-id>
-bash launch.sh validate <job-id>
-bash launch.sh resident <job-id>
+bash launch.sh batch <fresh-job-id>
 ```
 
-The prepared two-host configuration uses the existing rank archives and Q4_K model in `~/erllama-tp/`. The standalone EXLR8 adapter must be installed as `~/erllama-tp/exlr8-replay-v1/bin/exlr8_replay`. Stage all twelve per-layer/width packs under `~/erllama-tp/exlr8-replay-v1/packs/lLLL/kK/` on each host, with its own `rankR.pack`, `rankR.manifest.json` and the corresponding `receipt.json`. [Native adapter](../native/) · [Pack builder](../packs/)
+Batch mode stages both hosts in parallel, builds the stock control once, validates both ranks once, runs the idle-time comparisons and verifies the archives before cleaning its run directories. The prepared two-host configuration uses the existing rank archives and Q4_K model in `~/erllama-tp/`. The standalone EXLR8 adapter must be installed as `~/erllama-tp/exlr8-replay-v1/bin/exlr8_replay`. Stage all twelve per-layer/width packs under `~/erllama-tp/exlr8-replay-v1/packs/lLLL/kK/` on each host, with its own `rankR.pack`, `rankR.manifest.json` and the corresponding `receipt.json`. [Native adapter](../native/) · [Pack builder](../packs/)
 
 Each width first runs an independent native control on the complete case. Its separately dispatched baseline FC1 and reference finishing implementation generate the full 64 × 1,024 FP32 result. The candidate runs through a distinct FC1 and finishing path. Every output byte must match within that format before timing that width. At calls 127 and 166 a separate CPU reconstruction checks selected routed blocks against the published quantizer within 2% relative L2. This check detects shared coordinate or pack errors in the native reference and candidate. [CPU oracle](../oracle/compare.py) The controller checks positive coverage of all 16 cases on both ranks. A failed width comes out of the timing queue, and both ranks skip timing entirely if no candidates remain. Q4_K verifies against the archived production bytes for its own rank. The tiny CPU dry run checks that a mismatching fingerprint, incomplete case set or bad timing blocks qualification.
 
