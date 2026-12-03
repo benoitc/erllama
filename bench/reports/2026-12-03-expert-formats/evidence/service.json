@@ -1,0 +1,16 @@
+{
+  "connections_peak": 0,
+  "waiting_peak": 0,
+  "health_samples": 1647,
+  "counter_delta": {
+    "prompt_tokens_total": 0,
+    "generation_tokens_total": 0,
+    "request_latency_seconds_count": 0
+  },
+  "before_utc": "Thu Dec  3 21:26:00 UTC 2026",
+  "after_utc": "Thu Dec  3 21:39:57 UTC 2026",
+  "serving_command_equal": true,
+  "completion_after": "Mars",
+  "archive_sha256": "afa6160cc1618125951f5b719590ccdf72525116fb3c87664c601ed6cf6eff0e",
+  "verified_members": 935
+}

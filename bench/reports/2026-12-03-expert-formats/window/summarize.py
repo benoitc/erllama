@@ -21,7 +21,7 @@ def summarize(archive, output):
             raise ValueError("incomplete stock control")
         per_rank = {"rank": rank, "stock_mean_median_us": statistics.mean(stock.values()), "widths": {}}
         with (output / f"gate-up-rank{rank}.csv").open("w") as out:
-            writer = csv.writer(out)
+            writer = csv.writer(out, lineterminator="\n")
             writer.writerow(["layer", "capture", "width", "q4_k_median_us", "exlr8_median_us", "saved_us",
                              "same_format_reference_sha256"])
             for width in result["decision"]["exact_on_both"]:

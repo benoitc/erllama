@@ -177,7 +177,9 @@ def obtain_units(cache, layer, k, experts, t, workers):
         os.close(fd)
 
 
-def build(cache, out, layer, k, t, cb, experts, rank):
+def build(cache, out, layer, k, t, cb, experts, rank, *, contiguous=False):
+    from tools.convert.pack import PackWriter
+
     pre = f"L{layer:03d}.tr3."
     info = {"expert_format": "exlr8-e4m3" + ("" if cb == "mcg" else "-" + cb)}
     w = PackWriter(out / f"rank{rank}.pack", rank)
@@ -203,7 +205,11 @@ def build(cache, out, layer, k, t, cb, experts, rank):
     owners = {}
     with source.open("rb") as f:
         for i, e in enumerate(experts):
-            halves = [h for h in range(16) if (16 * e + h + layer) % 2 == rank]
+            halves = (
+                list(range(8 * rank, 8 * rank + 8))
+                if contiguous
+                else [h for h in range(16) if (16 * e + h + layer) % 2 == rank]
+            )
             if len(halves) != 8:
                 raise ValueError("wrong TP=2 slice")
             owners[e] = halves
@@ -274,7 +280,6 @@ if __name__ == "__main__":
     ):
         raise ValueError("unexpected gr8 revision")
     sys.path.insert(0, str(a.gr8.resolve()))
-    from tools.convert.pack import PackWriter
 
     a.cache.mkdir(parents=True, exist_ok=True)
     out = a.output / f"l{a.layer:03d}" / f"k{a.width}"
