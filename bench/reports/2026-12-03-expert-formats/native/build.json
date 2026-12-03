@@ -1,0 +1,28 @@
+{
+  "gr8_git": "ccce11ed1de7c58e2bf24b2fe61994d6a58219b2",
+  "gr8_tr3_sha256": "4bd130d72d52b8bcd879033ac2488ea6947fbc53b0c3153bccdc69e5de8ded08",
+  "adapter_source_sha256": {
+    "build.py": "604a085111f69b3d5c6e1b7a84bbb39d1ad65162ae361fe8c4ad3e81dee432d0",
+    "replay.cu": "baa27dee56ef1e94f0301723125588e61b75b57042c8ef32b1a936eb82bdf975"
+  },
+  "built_on": "gx10-fa8e.local",
+  "cpu_affinity": "0,1",
+  "nvcc": "13.0.88",
+  "gpu_arch": "sm_121a",
+  "geometry": {
+    "G6_NR": 2,
+    "G6_MODEL_FLASH": 1,
+    "G6_MX": 8,
+    "swiglu_limit": 10,
+    "hidden": 4096,
+    "routed_experts": 288
+  },
+  "executable": "~/erllama-tp/exlr8-replay-v1/bin/exlr8_replay",
+  "host_verified_sha256": {
+    "gx10-fa8e.local": "104365a6ede4c0d71b3809ff13bdd76cd0061a4e52fc8423f9b6206b926e2fbc",
+    "gx10-e25e.local": "104365a6ede4c0d71b3809ff13bdd76cd0061a4e52fc8423f9b6206b926e2fbc"
+  },
+  "gpu_executed_during_build": false,
+  "ldd_missing_libraries": [],
+  "nvcc_diagnostic": "One unused local v[4] in the extracted reference FC2 prefix after replacing its down-input write with the SwiGLU observer."
+}

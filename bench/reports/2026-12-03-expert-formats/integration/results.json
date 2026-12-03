@@ -1,0 +1,179 @@
+{
+  "quantizer": "4376bd61769ec81e21a630d91e00d673af5bb6ee",
+  "gr8": "ccce11ed1de7c58e2bf24b2fe61994d6a58219b2",
+  "checkpoint": "dd31288aa3a2a29456d682e4b135548b596c70f7",
+  "stock": [
+    {
+      "rank": 0,
+      "sha256": "a0e238ba3be28cd3af5a711b73a87ca7f08d4c72f2d4fbe16db483267182d111",
+      "half": 0,
+      "layers": {
+        "4": [
+          127,
+          379,
+          799,
+          1345
+        ],
+        "18": [
+          141,
+          393,
+          813,
+          1359
+        ],
+        "31": [
+          154,
+          406,
+          826,
+          1372
+        ],
+        "43": [
+          166,
+          418,
+          838,
+          1384
+        ]
+      }
+    },
+    {
+      "rank": 1,
+      "sha256": "5259f321851c41916b7b2c24ea079a0bbd2a6b2b9d7dff3c8fdca1271c5ca1a5",
+      "half": 1,
+      "layers": {
+        "4": [
+          127,
+          379,
+          799,
+          1345
+        ],
+        "18": [
+          141,
+          393,
+          813,
+          1359
+        ],
+        "31": [
+          154,
+          406,
+          826,
+          1372
+        ],
+        "43": [
+          166,
+          418,
+          838,
+          1384
+        ]
+      }
+    }
+  ],
+  "readback": [
+    {
+      "layer": 18,
+      "width": 3,
+      "calls": [
+        141,
+        393,
+        813,
+        1359
+      ],
+      "selected_experts": 95,
+      "receipt_sha256": "8e86121909145c1cd26ac9d3e097d213b31d823c42025d5c1a2f54789fe1d828",
+      "ranks": [
+        {
+          "rank": 0,
+          "sha256": "e59756ab147125659a62564c173c225341870dec6ba85c8bf083004c3ce0f4af",
+          "checked_units": 1520,
+          "pack_bytes": 299560960
+        },
+        {
+          "rank": 1,
+          "sha256": "0f6edccb1f7259b2d43678e619b1b3e3346d3589a507ef8c47c7927e1db18bc8",
+          "checked_units": 1520,
+          "pack_bytes": 299560960
+        }
+      ]
+    },
+    {
+      "layer": 43,
+      "width": 3,
+      "calls": [
+        166,
+        418,
+        838,
+        1384
+      ],
+      "selected_experts": 102,
+      "receipt_sha256": "e1e38d0d3c7cbfe070c0055317d8b5ed955ec20bd74eae7efd3bf70357c90879",
+      "ranks": [
+        {
+          "rank": 0,
+          "sha256": "7dc82986888dd0a28386867fb10af854e0ef61c7645785736fb7bda6def9f1d7",
+          "checked_units": 1632,
+          "pack_bytes": 321630208
+        },
+        {
+          "rank": 1,
+          "sha256": "ca55f82679a9c14e6e231db8a08412ab435a2e8da01d45f79f340ca574996c6d",
+          "checked_units": 1632,
+          "pack_bytes": 321630208
+        }
+      ]
+    }
+  ],
+  "cpu_projection_examples": [
+    {
+      "layer": 18,
+      "codebook": "mcg",
+      "call": 141,
+      "token": 0,
+      "top_k_slot": 0,
+      "expert": 220,
+      "weights_per_projection": 8388608,
+      "source_vs_contiguous_swiglu_changed": 0,
+      "source_vs_striped_as_contiguous_swiglu_changed": 1792,
+      "channels": 2048,
+      "global_activation_sha256": "d4e08df9dba98aee4aaa49a0f68cd3edc2c24cb21339e025433eaa7d93b5fff2",
+      "ranks": [
+        {
+          "rank": 0,
+          "first_global_channel": 0,
+          "channel_count": 1024,
+          "activation_sha256": "29158c651ae70e040938f3bd0a8fad2c69e4e45a0bcb6982ba4f9069109a38cc"
+        },
+        {
+          "rank": 1,
+          "first_global_channel": 1024,
+          "channel_count": 1024,
+          "activation_sha256": "32ea782b30ab2329c6000b457a8ca93a1f3db6da38c2517466c1d26a1fe6cd61"
+        }
+      ]
+    },
+    {
+      "layer": 43,
+      "codebook": "pmcgx",
+      "call": 166,
+      "token": 0,
+      "top_k_slot": 0,
+      "expert": 96,
+      "weights_per_projection": 8388608,
+      "source_vs_contiguous_swiglu_changed": 0,
+      "source_vs_striped_as_contiguous_swiglu_changed": 2048,
+      "channels": 2048,
+      "global_activation_sha256": "dd2f0985e89fbd3bb24e0e91434bcbc1816227708f6ab0b13ba3dfab84e65a69",
+      "ranks": [
+        {
+          "rank": 0,
+          "first_global_channel": 0,
+          "channel_count": 1024,
+          "activation_sha256": "2cdee19eca05b614b3746e9bd46961c36aa681ac968ed5a19c34c410da788ed0"
+        },
+        {
+          "rank": 1,
+          "first_global_channel": 1024,
+          "channel_count": 1024,
+          "activation_sha256": "faa968bf234d8a7e07ce130b6e1e23eb70401f2a29afc7788a8f523a1301471c"
+        }
+      ]
+    }
+  ]
+}

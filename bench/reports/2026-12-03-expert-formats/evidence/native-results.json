@@ -1,0 +1,80 @@
+{
+  "ranks": [
+    {
+      "rank": 0,
+      "stock_mean_median_us": 1167.8159903125,
+      "widths": {
+        "3": {
+          "mean_median_us": 729.9890003125,
+          "captures_faster": 16,
+          "projection_ms_saved": 18.38873358,
+          "maximum_cpu_relative_l2": 0.0007436118489157951
+        },
+        "4": {
+          "mean_median_us": 793.4629993125,
+          "captures_faster": 16,
+          "projection_ms_saved": 15.722825621999998,
+          "maximum_cpu_relative_l2": 0.0007052155962332782
+        },
+        "2": {
+          "mean_median_us": 417.7260016875,
+          "captures_faster": 16,
+          "projection_ms_saved": 31.50377952225,
+          "maximum_cpu_relative_l2": 0.0006937631033771333
+        }
+      },
+      "attempts_discarded": 0
+    },
+    {
+      "rank": 1,
+      "stock_mean_median_us": 1119.0970084374999,
+      "widths": {
+        "3": {
+          "mean_median_us": 739.349989,
+          "captures_faster": 16,
+          "projection_ms_saved": 15.949374816374997,
+          "maximum_cpu_relative_l2": 0.0007016841560566453
+        },
+        "4": {
+          "mean_median_us": 809.8230055624999,
+          "captures_faster": 16,
+          "projection_ms_saved": 12.989508120750001,
+          "maximum_cpu_relative_l2": 0.0006643846551291553
+        },
+        "2": {
+          "mean_median_us": 419.1260033125,
+          "captures_faster": 16,
+          "projection_ms_saved": 29.39878221525,
+          "maximum_cpu_relative_l2": 0.0008276938162078243
+        }
+      },
+      "attempts_discarded": 0
+    }
+  ],
+  "decision": {
+    "exact_on_both": [
+      3,
+      4,
+      2
+    ],
+    "projection_ms_saved": {
+      "3": [
+        18.38873358,
+        15.949374816374997
+      ],
+      "4": [
+        15.722825621999998,
+        12.989508120750001
+      ],
+      "2": [
+        31.50377952225,
+        29.39878221525
+      ]
+    },
+    "eligible": [
+      3,
+      4,
+      2
+    ]
+  }
+}

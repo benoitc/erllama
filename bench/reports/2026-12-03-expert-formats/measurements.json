@@ -1,0 +1,62 @@
+{
+  "inputs_per_rank": 16,
+  "ranks": 2,
+  "distinct_experts_per_sample_mean": 45.4375,
+  "mean_packed_gate_up_MB_per_rank_per_sampled_layer": {
+    "q4_k": 214.401,
+    "k2": 95.289,
+    "k3": 142.934,
+    "k4": 190.579,
+    "exl3": 190.579
+  },
+  "traffic_basis": "Distinct experts read once for two 4096 by 1024 rank projections. Q4_K block metadata included. Trellis side vectors, indices, rotations, padding, duplicate reads and activation traffic excluded.",
+  "exlr8_sample_units": 24,
+  "gr8_same_format_checked_tile_values": 12582912,
+  "exlr8_cpu_projection_values": 4608,
+  "four_user_http_tok_s": null,
+  "downstream_task_scores": null,
+  "kernel_median_us_mean_by_rank": {
+    "q4_k": [
+      1167.8159903125,
+      1119.0970084374999
+    ],
+    "2": [
+      417.7260016875,
+      419.1260033125
+    ],
+    "3": [
+      729.9890003125,
+      739.349989
+    ],
+    "4": [
+      793.4629993125,
+      809.8230055624999
+    ]
+  },
+  "projection_42_layers_ms_saved_by_rank": {
+    "3": [
+      18.38873358,
+      15.949374816374997
+    ],
+    "4": [
+      15.722825621999998,
+      12.989508120750001
+    ],
+    "2": [
+      31.50377952225,
+      29.39878221525
+    ]
+  },
+  "native_values_tested": 6291456,
+  "replay_archive_sha256": "afa6160cc1618125951f5b719590ccdf72525116fb3c87664c601ed6cf6eff0e",
+  "k3_stock_q4_k_down": {
+    "layers": [
+      18,
+      43
+    ],
+    "ranks": 2,
+    "fp32_outputs_tested": 1048576,
+    "mismatches_contiguous": 0,
+    "mismatches_striped_control": 1048576
+  }
+}
