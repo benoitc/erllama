@@ -60,19 +60,31 @@ key_for(Meta) ->
 %% scan adopts it (the save reason is persisted; the namespace is
 %% recomputed from the parsed meta).
 agent_prefix_repinned_on_disk_scan_test() ->
-    with_disk(fun(Dir) ->
-        Meta = (base_meta([1, 2, 3, 4]))#{save_reason => agent_prefix},
-        {ok, Key, _H, _Sz} = erllama_cache_disk_srv:save(test_disk, Meta, <<"payload">>),
-        %% Simulate restart: drop the live meta + disk srv, then restart so
-        %% the disk scan re-adopts the on-disk .kvc. The scan + insert +
-        %% pin run synchronously in disk_srv init, so the row is pinned
-        %% by the time start_link returns.
-        erllama_test_helpers:stop_quiet(test_disk),
-        erllama_test_helpers:stop_quiet(erllama_cache_meta_srv),
-        {ok, _} = erllama_cache_meta_srv:start_link(),
-        {ok, _} = erllama_cache_disk_srv:start_link(test_disk, Dir),
-        {ok, Row} = erllama_cache_meta_srv:dump(Key),
-        ?assertEqual(true, element(?POS_PINNED, Row))
+    disk_restart_test_case(lengths).
+
+radix_disk_restart_test() ->
+    disk_restart_test_case(radix).
+
+disk_restart_test_case(Index) ->
+    erllama_test_helpers:with_cache_index(Index, fun() ->
+        with_disk(fun(Dir) ->
+            Meta = (base_meta([1, 2, 3, 4]))#{save_reason => agent_prefix},
+            {ok, Key, _H, _Sz} = erllama_cache_disk_srv:save(test_disk, Meta, <<"payload">>),
+            erllama_test_helpers:stop_quiet(test_disk),
+            erllama_test_helpers:stop_quiet(erllama_cache_meta_srv),
+            {ok, _} = erllama_cache_meta_srv:start_link(),
+            {ok, _} = erllama_cache_disk_srv:start_link(test_disk, Dir),
+            {ok, Row} = erllama_cache_meta_srv:dump(Key),
+            ?assertEqual(true, element(?POS_PINNED, Row)),
+            Query = <<(maps:get(prompt_text, Meta))/binary, " suffix">>,
+            ?assertMatch({ok, 7, Row}, erllama_cache:lookup_longest_text_prefix(Meta, Query)),
+            Expected =
+                case Index of
+                    radix -> [7];
+                    lengths -> scan
+                end,
+            ?assertEqual(Expected, erllama_cache_radix:lengths(Meta, Query))
+        end)
     end).
 
 save_then_load_round_trip_test() ->

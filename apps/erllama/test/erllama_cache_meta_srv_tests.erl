@@ -764,3 +764,54 @@ make_tmp_dir() ->
     ),
     ok = file:make_dir(Dir),
     Dir.
+
+radix_longest_prefix_lifecycle_test() ->
+    erllama_test_helpers:with_cache_index(radix, fun() ->
+        with_srv(fun() ->
+            M = prefix_key_meta(),
+            O = M#{fingerprint := <<11:256>>},
+            Put = fun(Meta, Text) ->
+                Key = erllama_cache_key:make(Meta#{text => Text}),
+                E = erllama_cache_radix:entry(Meta#{prompt_text => Text}),
+                ok = erllama_cache_meta_srv:insert_available(
+                    Key, ram, 100, <<>>, {ram}, undefined, E
+                ),
+                Key
+            end,
+            Get = fun(Meta, Query) ->
+                case erllama_cache:lookup_longest_text_prefix(Meta, Query) of
+                    {ok, _, Row} -> element(?POS_KEY, Row);
+                    miss -> miss
+                end
+            end,
+            A = Put(M, <<"abcde">>),
+            B = Put(M, <<"abcxx">>),
+            C = Put(M, <<"abc">>),
+            D = Put(O, <<"abcde">>),
+            ?assertEqual(A, Get(M, <<"abcdef">>)),
+            ?assertEqual(B, Get(M, <<"abcxxf">>)),
+            ?assertEqual(C, Get(M, <<"abczzf">>)),
+            ?assertEqual(D, Get(O, <<"abcdef">>)),
+            ?assertEqual(miss, Get(O, <<"abcxxf">>)),
+            {ok, Claim, _, _, _, _} = erllama_cache_meta_srv:checkout(A, self()),
+            ?assertEqual(skip, erllama_cache_meta_srv:invalidate(A)),
+            ok = erllama_cache_meta_srv:checkin(Claim),
+            ok = erllama_cache_meta_srv:invalidate(A),
+            ?assertEqual(C, Get(M, <<"abcdef">>)),
+            ForeignKey = crypto:hash(sha256, <<"unrelated">>),
+            Incorrect = erllama_cache_radix:entry(M#{prompt_text => <<"abc">>}),
+            ok = erllama_cache_meta_srv:insert_available(
+                ForeignKey, ram, 100, <<>>, {ram}, undefined, Incorrect
+            ),
+            ?assertEqual(C, Get(M, <<"abcde">>)),
+            ok = erllama_cache_meta_srv:invalidate(ForeignKey),
+            ?assertEqual(C, Get(M, <<"abcde">>)),
+            Legacy = insert_text_row(M, <<"abcdef">>),
+            ?assertEqual(Legacy, Get(M, <<"abcdefgh">>)),
+            ok = erllama_cache_meta_srv:invalidate(Legacy),
+            ?assertEqual(C, Get(M, <<"abcdef">>)),
+            {evicted, 3} = erllama_cache_meta_srv:gc(),
+            ?assertEqual(miss, Get(M, <<"abcxxf">>)),
+            ?assertEqual([{legacy, 0}], ets:tab2list(erllama_cache_radix))
+        end)
+    end).

@@ -122,6 +122,16 @@ which.
 Upper bound on cache saves written concurrently. Defaults to twice
 the number of schedulers plus one.
 
+### `cache_prefix_index`
+
+Controls how the cache finds the longest rendered-byte prefix. The default
+`lengths` hashes candidate prefix lengths. Set `{cache_prefix_index, radix}`
+in the `erllama` application environment before starting the cache to index
+rendered bytes separately for each model, quantization and context. This spends
+additional memory on prompt bytes and tree nodes. It can reduce the cost of
+misses when many checkpoint lengths are present. A hit still requires an exact
+SHA-256 key and an available checkpoint.
+
 ### `chat_cache_size`
 
 Number of per-model chat template handles kept in the LRU used by
