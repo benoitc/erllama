@@ -1,0 +1,114 @@
+{
+  "cold_ttft_median_ms": 865.7582295127213,
+  "retry_ms": {
+    "ttft_ms": {
+      "median": 249.0127917844802,
+      "low": 214.79470934718847,
+      "high": 308.9502500370145
+    },
+    "ram_read": {
+      "median": 0.0075,
+      "low": 0.006,
+      "high": 0.008
+    },
+    "stage_file": {
+      "median": 66.956,
+      "low": 43.047,
+      "high": 119.351
+    },
+    "mlx_restore": {
+      "median": 9.138021,
+      "low": 6.097917,
+      "high": 22.553
+    },
+    "suffix_prefill": {
+      "median": 78.9028125,
+      "low": 75.927125,
+      "high": 86.3665
+    },
+    "first_decode": {
+      "median": 75.354958,
+      "low": 73.748833,
+      "high": 85.198375
+    },
+    "unattributed": {
+      "median": 10.314687978416686,
+      "low": 7.794416805650485,
+      "high": 14.10662503701451
+    }
+  },
+  "retry": [
+    {
+      "pass_number": 1,
+      "prompt": 1,
+      "checkpoint_bytes": 157493745,
+      "ttft_ms": 308.9502500370145,
+      "ram_read": 0.008,
+      "stage_file": 119.351,
+      "mlx_restore": 22.553,
+      "suffix_prefill": 77.999584,
+      "first_decode": 74.932041,
+      "unattributed": 14.10662503701451
+    },
+    {
+      "pass_number": 1,
+      "prompt": 2,
+      "checkpoint_bytes": 157428205,
+      "ttft_ms": 249.1379166021943,
+      "ram_read": 0.008,
+      "stage_file": 57.046,
+      "mlx_restore": 9.346,
+      "suffix_prefill": 86.3665,
+      "first_decode": 85.198375,
+      "unattributed": 11.173041602194303
+    },
+    {
+      "pass_number": 1,
+      "prompt": 3,
+      "checkpoint_bytes": 157362665,
+      "ttft_ms": 214.79470934718847,
+      "ram_read": 0.006,
+      "stage_file": 48.242,
+      "mlx_restore": 6.097917,
+      "suffix_prefill": 75.927125,
+      "first_decode": 75.777875,
+      "unattributed": 8.743792347188474
+    },
+    {
+      "pass_number": 2,
+      "prompt": 3,
+      "checkpoint_bytes": 157362665,
+      "ttft_ms": 221.29770880565047,
+      "ram_read": 0.006,
+      "stage_file": 43.047,
+      "mlx_restore": 14.808625,
+      "suffix_prefill": 79.464375,
+      "first_decode": 76.177292,
+      "unattributed": 7.794416805650485
+    },
+    {
+      "pass_number": 2,
+      "prompt": 2,
+      "checkpoint_bytes": 157428205,
+      "ttft_ms": 262.49808399006724,
+      "ram_read": 0.007,
+      "stage_file": 92.853,
+      "mlx_restore": 6.132458,
+      "suffix_prefill": 78.838916,
+      "first_decode": 74.405417,
+      "unattributed": 10.261292990067261
+    },
+    {
+      "pass_number": 2,
+      "prompt": 1,
+      "checkpoint_bytes": 157493745,
+      "ttft_ms": 248.88766696676612,
+      "ram_read": 0.008,
+      "stage_file": 76.866,
+      "mlx_restore": 8.930042,
+      "suffix_prefill": 78.966709,
+      "first_decode": 73.748833,
+      "unattributed": 10.36808296676611
+    }
+  ]
+}
