@@ -200,11 +200,9 @@ tier_of(SrvName) ->
 root_of(SrvName) ->
     dir(SrvName).
 
-%% Scan the directory and return a list of `{Key, Header, Size}` for
-%% every parseable `<hex>.kvc`. Side effect: deletes `*.tmp` files
-%% and any unreadable `<hex>.kvc` files.
+%% Scan the directory and return the metadata used to register each checkpoint.
 -spec scan(atom()) ->
-    [{erllama_cache:cache_key(), binary(), non_neg_integer()}].
+    [{binary(), binary(), non_neg_integer(), binary(), non_neg_integer(), binary() | undefined}].
 scan(SrvName) ->
     gen_server:call(SrvName, scan, infinity).
 
@@ -256,7 +254,8 @@ handle_call(tier, _From, S) ->
     {reply, S#state.tier, S};
 handle_call(scan, _From, S) ->
     sweep_tmps(S#state.root),
-    {reply, scan_dir(S#state.root), S};
+    Entries = scan_dir(S#state.root),
+    {reply, [{K, H, N, T, erllama_cache_radix:size_of(E), P} || {K, H, N, T, E, P} <- Entries], S};
 handle_call(_Msg, _From, S) ->
     {reply, {error, unknown_call}, S}.
 
@@ -455,7 +454,7 @@ scan_entry_row(Bin, Info) ->
             agent_prefix -> erllama_cache_key:namespace(Fp, QuantType, CtxHash);
             _ -> undefined
         end,
-    {Key, Header, byte_size(Bin), TokensBin, byte_size(PromptText), PinNs}.
+    {Key, Header, byte_size(Bin), TokensBin, erllama_cache_radix:entry(Info), PinNs}.
 
 register_existing(Tier, Root) ->
     Entries = scan_dir(Root),

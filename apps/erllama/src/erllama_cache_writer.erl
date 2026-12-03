@@ -352,7 +352,7 @@ after_publish(Key, Token, BuildMeta, FinalPath, Header, Size) ->
     case erllama_cache_meta_srv:mark_published(Key, Token, FinalPath) of
         ok ->
             TokensBin = erllama_cache_key:encode_tokens(maps:get(tokens, BuildMeta)),
-            TextBytes = byte_size(maps:get(prompt_text, BuildMeta, <<>>)),
+            TextBytes = erllama_cache_radix:entry(BuildMeta),
             case
                 erllama_cache_meta_srv:announce_saved(
                     Key, Token, Size, Header, TokensBin, TextBytes
@@ -386,7 +386,7 @@ save_ram_reserved(Key, Token, BuildMeta, Payload) ->
     case erllama_cache_ram:store(Key, Payload) of
         ok ->
             TokensBin = erllama_cache_key:encode_tokens(maps:get(tokens, BuildMeta)),
-            TextBytes = byte_size(maps:get(prompt_text, BuildMeta, <<>>)),
+            TextBytes = erllama_cache_radix:entry(BuildMeta),
             case
                 erllama_cache_meta_srv:announce_saved(
                     Key, Token, byte_size(Payload), <<>>, TokensBin, TextBytes

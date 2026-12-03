@@ -10,6 +10,7 @@
     stop_model_quiet/1,
     rm_rf/1,
     tmp_dir/1,
+    with_cache_index/2,
     with_app/1
 ]).
 
@@ -73,4 +74,17 @@ with_app(Body) ->
     after
         [application:stop(A) || A <- lists:reverse(Started)],
         ok
+    end.
+
+-spec with_cache_index(lengths | radix, fun(() -> T)) -> T.
+with_cache_index(Index, Body) ->
+    Prev = application:get_env(erllama, cache_prefix_index),
+    application:set_env(erllama, cache_prefix_index, Index),
+    try
+        Body()
+    after
+        case Prev of
+            undefined -> application:unset_env(erllama, cache_prefix_index);
+            {ok, Old} -> application:set_env(erllama, cache_prefix_index, Old)
+        end
     end.

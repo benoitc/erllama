@@ -160,7 +160,8 @@ candidate key and do an exact lookup. The first hit is the longest
 prefix. The recomputed key folds in the current model's
 fp/quant/ctx, so rows from another model/quant/context simply never
 match - no separate namespace fields are needed. O(distinct lengths)
-SHA-256 + ETS lookups per call.
+SHA-256 + ETS lookups per call. With the opt-in radix index, only lengths
+on the namespace’s matching byte path are probed.
 """.
 -spec lookup_longest_text_prefix(map(), binary()) ->
     {ok, non_neg_integer(), tuple()} | miss.
@@ -168,7 +169,11 @@ lookup_longest_text_prefix(KeyMeta, PromptBytes) when is_binary(PromptBytes) ->
     T0 = erlang:monotonic_time(nanosecond),
     PromptLen = byte_size(PromptBytes),
     #{fingerprint := Fp, quant_type := QT, ctx_params_hash := CtxHash} = KeyMeta,
-    Lens = available_text_lengths(PromptLen),
+    Lens =
+        case erllama_cache_radix:lengths(KeyMeta, PromptBytes) of
+            scan -> available_text_lengths(PromptLen);
+            Indexed -> Indexed
+        end,
     Result = probe_text_prefix(Fp, QT, CtxHash, PromptBytes, Lens, 0),
     Elapsed = erlang:monotonic_time(nanosecond) - T0,
     erllama_cache_counters:add(?C_LONGEST_PREFIX_NS, max(Elapsed, 0)),
@@ -236,10 +241,13 @@ mark_published(Key, Token, Path) when is_reference(Token) ->
     non_neg_integer(),
     binary(),
     binary() | undefined,
-    non_neg_integer()
+    erllama_cache_radix:entry()
 ) -> ok | {error, expired}.
 announce_saved(Key, Token, Size, Header, TokensBin, TextBytes) when
-    is_reference(Token), is_binary(Header), is_integer(TextBytes)
+    is_reference(Token) andalso is_binary(Header) andalso
+        (is_integer(TextBytes) orelse
+            (is_tuple(TextBytes) andalso tuple_size(TextBytes) =:= 2 andalso
+                is_map(element(1, TextBytes)) andalso is_binary(element(2, TextBytes))))
 ->
     gen_server:call(
         ?SERVER, {announce_saved, Key, Token, Size, Header, TokensBin, TextBytes}
@@ -269,7 +277,7 @@ insert_available(Key, Tier, Size, Header, Location) ->
     binary(),
     term(),
     binary() | undefined,
-    non_neg_integer()
+    erllama_cache_radix:entry()
 ) -> ok.
 insert_available(Key, Tier, Size, Header, Location, TokensBin, TextBytes) ->
     gen_server:call(
@@ -369,6 +377,7 @@ init([]) ->
     ],
     _ = ets:new(?TBL_META, [set | EtsOpts]),
     _ = ets:new(?TBL_LRU, [ordered_set | EtsOpts]),
+    ok = erllama_cache_radix:init(),
     Timer = erlang:send_after(?SWEEP_INTERVAL_MS, self(), sweep),
     State = #state{
         holders = #{},
@@ -558,6 +567,7 @@ decrement_refcount(Key) ->
     end.
 
 install_available_row(Key, Tier, Size, Header, Location, TokensBin, TextBytes) ->
+    ok = erllama_cache_radix:install(Key, TextBytes),
     NowNs = monotonic_ns(),
     try ets:lookup_element(?TBL_META, Key, ?POS_LAST_USED) of
         OldLastUsed -> ets:delete(?TBL_LRU, {OldLastUsed, Key})
@@ -574,8 +584,8 @@ install_available_row(Key, Tier, Size, Header, Location, TokensBin, TextBytes) -
     %% agent_prefix rows). Re-installing a row resets the flag, so those
     %% paths always pin AFTER the install they care about.
     Row =
-        {Key, Tier, Size, LastUsed, 0, available, Header, Location, TokensBin, Hits, TextBytes,
-            false},
+        {Key, Tier, Size, LastUsed, 0, available, Header, Location, TokensBin, Hits,
+            erllama_cache_radix:size_of(TextBytes), false},
     ets:insert(?TBL_META, Row),
     ets:insert(?TBL_LRU, {{LastUsed, Key}, []}),
     ok.
@@ -713,7 +723,7 @@ validate_and_adopt(Key, Path) ->
                 {ok, Info, _Payload} ->
                     Tokens = maps:get(tokens, Info, []),
                     TokensBin = erllama_cache_key:encode_tokens(Tokens),
-                    TextBytes = byte_size(maps:get(prompt_text, Info, <<>>)),
+                    TextBytes = erllama_cache_radix:entry(Info),
                     {ok, byte_size(Bin), header_slice(Bin), TokensBin, TextBytes};
                 {error, R} ->
                     {error, R}
@@ -925,6 +935,7 @@ try_evict_one(LruKey, Key, TierPred, LiveKey, Mode) ->
                     delete_from_tier(Tier, Key, Location),
                     ets:delete(?TBL_LRU, LruKey),
                     ets:delete(?TBL_META, Key),
+                    ok = erllama_cache_radix:delete(Key),
                     erllama_cache_counters:incr(?C_EVICTIONS),
                     {ok, Size};
                 false ->
