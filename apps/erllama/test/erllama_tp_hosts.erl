@@ -29,6 +29,7 @@
     complete/3,
     complete_stats/3,
     stop_group/1,
+    await_ranks/1,
     long_prompt/1
 ]).
 
@@ -294,11 +295,29 @@ complete_stats(S, #{id := Id}, Prompt) ->
     ),
     {G, Stats}.
 
-stop_group(#{id := Id, coord := C, rank_peers := Peers, serving := S}) ->
+stop_group(#{id := Id, coord := C, rank_peers := Peers, rank_pids := Ranks, serving := S}) ->
     _ = catch peer:call(S, erllama, unload, [Id], 60000),
+    %% The coordinator stops followers asynchronously after rank 0 exits.
+    %% A peer VM must outlive the CUDA destructors in its rank.
+    ok = ?MODULE:load_module(S, ?MODULE),
+    ok = peer:call(S, ?MODULE, await_ranks, [Ranks], 65000),
     _ = catch peer:call(S, erllama_tp_coordinator, stop, [C], 10000),
     [catch peer:stop(P) || P <- Peers],
     ok.
+
+await_ranks(Ranks) ->
+    Deadline = erlang:monotonic_time(millisecond) + 60000,
+    Monitors = [{monitor(process, Pid), Pid} || Pid <- Ranks],
+    lists:foreach(
+        fun({Ref, Pid}) ->
+            receive
+                {'DOWN', Ref, process, Pid, _} -> ok
+            after max(0, Deadline - erlang:monotonic_time(millisecond)) ->
+                error({rank_shutdown_timeout, Pid})
+            end
+        end,
+        Monitors
+    ).
 
 long_prompt(N) ->
     iolist_to_binary(lists:duplicate(N, <<"The quick brown fox jumps over the lazy dog. ">>)).
