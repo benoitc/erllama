@@ -1,0 +1,9 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 124544 MiB):
+  Device 0: NVIDIA GB10, compute capability 12.1, VMM: yes, VRAM: 124544 MiB
+[os_mon] memory supervisor port (memsup): Erlang has closed
+[os_mon] cpu supervisor port (cpu_sup): Erlang has closed
+/home/benoitc/erllama-tp/ab-v110-20261130/source/apps/erllama/c_src/llama.cpp/ggml/src/ggml-cuda/ggml-cuda.cu:119: CUDA error
+warning: process 3476280 is a zombie - the process has already terminated
+ptrace: Inappropriate ioctl for device.
+No stack.
+The program is not being run.

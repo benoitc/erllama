@@ -1,0 +1,101 @@
+{
+  "source_revision": "76348ddb2be2e35e39ecfc00e75dc07703f4f3d5",
+  "converter_revision": "111f429748689473e3c7250278cb1e45e2b44892",
+  "erllama_baseline": "82694a42934efee0bc0c817acf9bf73004e3b7ba",
+  "native_sha256": "0454019f12a4ccbe87169470f64e68a2d1e1ea0c09a99c6bf3f2031e04741ff3",
+  "source_shards": 42,
+  "source_bytes": 177463841024,
+  "scope": "text target and paired MTP",
+  "files": {
+    "target": {
+      "leg": "target",
+      "counts_by_type": {
+        "NVFP4": 126,
+        "F32": 978,
+        "BF16": 531
+      },
+      "tensors": 1635,
+      "matched_reference_tensors": 1383,
+      "additional_scale_tensors": 252,
+      "expert_matrices": 36288,
+      "expert_codes": 304405807104,
+      "expert_block_scales": 19025362944,
+      "expert_f32_scales": 72576,
+      "shared_tensor_hashes": {
+        "token_embd.weight": "4f7aecd51589ce7879d0ae48a5a1ed25750e4e94d2abe2d14c9526e5ce5641d6",
+        "output.weight": "702df46bf9ee618e05af52170ab97a3e2af230dabe1f2c74c2083fe60c1fb169",
+        "output_norm.weight": "3fde02d9f3f64007618f91f6e5fb8dc107b6edf23bcc5eb6029a2a8a4bfb573a"
+      },
+      "size_bytes": 189272479104,
+      "sha256": "25859acc43985b3eb9d0774a380240d98f20b37ec73d097eb262f0ad7dfc06c6"
+    },
+    "mtp": {
+      "leg": "mtp",
+      "counts_by_type": {
+        "NVFP4": 3,
+        "F32": 18,
+        "BF16": 14
+      },
+      "tensors": 35,
+      "matched_reference_tensors": 32,
+      "additional_scale_tensors": 3,
+      "expert_matrices": 864,
+      "expert_codes": 7247757312,
+      "expert_block_scales": 452984832,
+      "expert_f32_scales": 864,
+      "shared_tensor_hashes": {
+        "token_embd.weight": "4f7aecd51589ce7879d0ae48a5a1ed25750e4e94d2abe2d14c9526e5ce5641d6",
+        "output.weight": "702df46bf9ee618e05af52170ab97a3e2af230dabe1f2c74c2083fe60c1fb169",
+        "output_norm.weight": "3fde02d9f3f64007618f91f6e5fb8dc107b6edf23bcc5eb6029a2a8a4bfb573a"
+      },
+      "size_bytes": 6997256832,
+      "sha256": "e8cb59cf269c12e6b84e749a86505584e4c1a65a49a9b154b93304cba78de0c7"
+    }
+  },
+  "dense_vs_source": {
+    "MXFP8": {
+      "matrices": 157,
+      "values": 5800329216,
+      "rounded_to_bf16": 0,
+      "max_abs_rounding": 0.0
+    },
+    "FP8_PB_WO": {
+      "matrices": 170,
+      "values": 2164260864,
+      "rounded_to_bf16": 1804764780,
+      "max_abs_rounding": 0.003348231315612793
+    }
+  },
+  "two_host_load": {
+    "window_utc": [
+      "2026-12-02T23:08:10Z",
+      "2026-12-02T23:11:43Z"
+    ],
+    "target_ranks_loaded": 2,
+    "paired_head_rank": 0,
+    "generated_ids": [
+      12089,
+      13,
+      758,
+      8584,
+      11,
+      12089,
+      374,
+      37322
+    ],
+    "text": " Paris. In French, Paris is pronounced",
+    "finish_reason": "length",
+    "smoke_exit": 1,
+    "mtp_proven": false,
+    "failure": "badkey speculative; no request-level draft counters in result or nested stats",
+    "restore_reply": "Mars",
+    "restored_launch_command_sha256": "3d00d7adcc4616092b24cbd786151082703737cab180d75858b25481478d2659",
+    "load_log_sha256": "3fb4ebdbcf36a32492d81eeaf5bd24f619c98a2b7dd36a87298d760a681caf60",
+    "model_receipts_on_both_hosts": [
+      "target.gguf: OK",
+      "mtp.gguf: OK"
+    ],
+    "archive_on_both_hosts": "~/erllama-tp/results/2026-12-02-glm-nvfp4-preflight/full-21cdc8e6.tgz",
+    "archive_sha256": "21cdc8e6093b3fd4e89f6ebb5ca0b3f34c2f0e4dc9f37ef577bbf572656207c9"
+  }
+}

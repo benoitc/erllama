@@ -1,0 +1,124 @@
+{
+  "stage": "two-host smoke",
+  "matched_window": null,
+  "quality_scores": null,
+  "arms": {
+    "nvfp4": {
+      "pin": "111f429748689473e3c7250278cb1e45e2b44892",
+      "turns": {
+        "first": {
+          "http": 200,
+          "visible_bytes": 173,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 24,
+            "total_tokens": 56
+          },
+          "request": {
+            "accepted": 13,
+            "drafted": 17,
+            "rounds": 17
+          },
+          "rank0": {
+            "rounds": 17,
+            "drafted": 17,
+            "accepted": 13
+          }
+        },
+        "second": {
+          "http": 200,
+          "visible_bytes": 134,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 68,
+            "total_tokens": 100
+          },
+          "request": {
+            "accepted": 11,
+            "drafted": 19,
+            "rounds": 19
+          },
+          "rank0": {
+            "rounds": 19,
+            "drafted": 19,
+            "accepted": 11
+          }
+        }
+      },
+      "restored_prefix_tokens": 56,
+      "load_log_sha256": "a3925b387a720594b459ac2108b240512cc23db2f40ec4daefd9518c8bfee07a"
+    },
+    "q4k": {
+      "pin": "v1.1.0",
+      "turns": {
+        "first": {
+          "http": 200,
+          "visible_bytes": 151,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 24,
+            "total_tokens": 56
+          },
+          "request": {
+            "accepted": 14,
+            "drafted": 16,
+            "rounds": 16
+          },
+          "rank0": {
+            "rounds": 16,
+            "drafted": 16,
+            "accepted": 14
+          }
+        },
+        "second": {
+          "http": 200,
+          "visible_bytes": 134,
+          "usage": {
+            "completion_tokens": 32,
+            "prompt_tokens": 68,
+            "total_tokens": 100
+          },
+          "request": {
+            "accepted": 11,
+            "drafted": 19,
+            "rounds": 19
+          },
+          "rank0": {
+            "rounds": 19,
+            "drafted": 19,
+            "accepted": 11
+          }
+        }
+      },
+      "restored_prefix_tokens": 56,
+      "load_log_sha256": "6753792d7e05d2b99eca1e5e6aba8061d6f821cc0d70f62226b5d9924ed692c0"
+    }
+  },
+  "ordinary_smoke_first_divergence": {
+    "position_one_based": 6,
+    "q4k": 279,
+    "nvfp4": 51400
+  },
+  "tensorfold_restore": {
+    "real_reply": "Mars",
+    "launch_unchanged": true
+  },
+  "follower_teardown": "Both arms logged a CUDA error after Erlang monitoring ports closed. No stack available.",
+  "local_gate": {
+    "otp": "28.3.1",
+    "passed": [
+      "fmt",
+      "compile",
+      "eunit",
+      "proper",
+      "ct",
+      "lint",
+      "dialyzer",
+      "xref"
+    ],
+    "eunit": 786,
+    "proper": 14,
+    "ct_pass": 186,
+    "ct_skip": 139
+  }
+}
