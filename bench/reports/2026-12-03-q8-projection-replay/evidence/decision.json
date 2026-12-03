@@ -1,0 +1,97 @@
+{
+  "ranks": [
+    {
+      "layers": 34,
+      "samples": 68,
+      "grid256_weights": 150,
+      "grid256_families": {
+        "attn_k.weight": 34,
+        "attn_output.weight": 45,
+        "attn_v.weight": 34,
+        "attn_q.weight": 34,
+        "ffn_down.weight": 3
+      },
+      "arms": {
+        "1": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.30955199999999994,
+            0.300528
+          ],
+          "mean_gain_ms": 0.30504
+        },
+        "2": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.575296,
+            0.6261599999999999
+          ],
+          "mean_gain_ms": 0.6007279999999999
+        },
+        "3": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.468336,
+            0.5154559999999999
+          ],
+          "mean_gain_ms": 0.49189599999999994
+        },
+        "4": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            1.037696,
+            1.1130719999999998
+          ],
+          "mean_gain_ms": 1.075384
+        }
+      }
+    },
+    {
+      "layers": 34,
+      "samples": 68,
+      "grid256_weights": 150,
+      "grid256_families": {
+        "attn_k.weight": 34,
+        "attn_output.weight": 45,
+        "attn_v.weight": 34,
+        "attn_q.weight": 34,
+        "ffn_down.weight": 3
+      },
+      "arms": {
+        "1": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.18846400000000002,
+            0.23126399999999997
+          ],
+          "mean_gain_ms": 0.209864
+        },
+        "2": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.5143199999999999,
+            0.5568960000000001
+          ],
+          "mean_gain_ms": 0.535608
+        },
+        "3": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.3234880000000001,
+            0.363696
+          ],
+          "mean_gain_ms": 0.34359200000000006
+        },
+        "4": {
+          "complete_and_exact": true,
+          "gain_ms": [
+            0.8365920000000001,
+            0.885472
+          ],
+          "mean_gain_ms": 0.861032
+        }
+      }
+    }
+  ],
+  "serving_width": 0
+}
