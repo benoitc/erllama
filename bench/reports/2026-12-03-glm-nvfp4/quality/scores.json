@@ -1,0 +1,61 @@
+{
+  "workloads": {
+    "chat": {
+      "documents": 16,
+      "positions": 8380,
+      "nll_delta": -0.21709583161506332,
+      "interval": [
+        -0.28038796799243193,
+        -0.15380369523769472
+      ],
+      "agreed": 7076,
+      "flagged": 956,
+      "q4k_correct": 4483,
+      "nvfp4_correct": 4555
+    },
+    "code": {
+      "documents": 16,
+      "positions": 20480,
+      "nll_delta": 0.0034723360346856783,
+      "interval": [
+        -0.003206260082287954,
+        0.010150932151659312
+      ],
+      "agreed": 19131,
+      "flagged": 693,
+      "q4k_correct": 16412,
+      "nvfp4_correct": 16404
+    },
+    "long": {
+      "documents": 8,
+      "positions": 16384,
+      "nll_delta": 0.00983734492883246,
+      "interval": [
+        -0.0031866655283452026,
+        0.022861355386010123
+      ],
+      "agreed": 14717,
+      "flagged": 433,
+      "q4k_correct": 9115,
+      "nvfp4_correct": 9077
+    },
+    "multilingual": {
+      "documents": 16,
+      "positions": 11963,
+      "nll_delta": 0.004401722661532169,
+      "interval": [
+        -0.008893723640311824,
+        0.01769716896337616
+      ],
+      "agreed": 10600,
+      "flagged": 519,
+      "q4k_correct": 6855,
+      "nvfp4_correct": 6869
+    }
+  },
+  "overall_nll": -0.049846106997503255,
+  "positions": 57207,
+  "disagreements": 5683,
+  "manual_review": 2601,
+  "downstream_task_evals": null
+}

@@ -1,0 +1,514 @@
+{
+  "chat": [
+    {
+      "id": "chat/0a420466a2fc92d0",
+      "positions": 547,
+      "doc_delta": -0.2687743744964762,
+      "agreed": 457,
+      "flagged": 66,
+      "q4k_correct": 273,
+      "nvfp4_correct": 284
+    },
+    {
+      "id": "chat/0ad1bf36e2850c53",
+      "positions": 730,
+      "doc_delta": -0.1565235831477273,
+      "agreed": 629,
+      "flagged": 73,
+      "q4k_correct": 414,
+      "nvfp4_correct": 416
+    },
+    {
+      "id": "chat/11489f1ebcdc9468",
+      "positions": 344,
+      "doc_delta": -0.005176387322657238,
+      "agreed": 296,
+      "flagged": 30,
+      "q4k_correct": 198,
+      "nvfp4_correct": 199
+    },
+    {
+      "id": "chat/12f6a51369bc77b4",
+      "positions": 739,
+      "doc_delta": -0.39873138989928997,
+      "agreed": 621,
+      "flagged": 95,
+      "q4k_correct": 389,
+      "nvfp4_correct": 409
+    },
+    {
+      "id": "chat/18ad9df957e61999",
+      "positions": 279,
+      "doc_delta": -0.21350170895455542,
+      "agreed": 240,
+      "flagged": 30,
+      "q4k_correct": 173,
+      "nvfp4_correct": 178
+    },
+    {
+      "id": "chat/2397add2808af8d9",
+      "positions": 394,
+      "doc_delta": -0.35257537685746454,
+      "agreed": 316,
+      "flagged": 67,
+      "q4k_correct": 206,
+      "nvfp4_correct": 217
+    },
+    {
+      "id": "chat/28aea0d2693a7b80",
+      "positions": 230,
+      "doc_delta": -0.07748822154265532,
+      "agreed": 211,
+      "flagged": 10,
+      "q4k_correct": 148,
+      "nvfp4_correct": 151
+    },
+    {
+      "id": "chat/4b507a2a7e20aebd",
+      "positions": 414,
+      "doc_delta": -0.1736391428450481,
+      "agreed": 368,
+      "flagged": 33,
+      "q4k_correct": 241,
+      "nvfp4_correct": 248
+    },
+    {
+      "id": "chat/559b48d7863d6378",
+      "positions": 330,
+      "doc_delta": -0.3291073076520626,
+      "agreed": 297,
+      "flagged": 26,
+      "q4k_correct": 232,
+      "nvfp4_correct": 243
+    },
+    {
+      "id": "chat/6be86de7ce065b7a",
+      "positions": 189,
+      "doc_delta": -0.05352525990175611,
+      "agreed": 175,
+      "flagged": 8,
+      "q4k_correct": 148,
+      "nvfp4_correct": 153
+    },
+    {
+      "id": "chat/80d9370f691ca65e",
+      "positions": 879,
+      "doc_delta": -0.22430724854944228,
+      "agreed": 699,
+      "flagged": 129,
+      "q4k_correct": 421,
+      "nvfp4_correct": 417
+    },
+    {
+      "id": "chat/822f514a9cb60f93",
+      "positions": 820,
+      "doc_delta": -0.35305032842942313,
+      "agreed": 687,
+      "flagged": 89,
+      "q4k_correct": 366,
+      "nvfp4_correct": 372
+    },
+    {
+      "id": "chat/bc8ca9cca0a2280d",
+      "positions": 554,
+      "doc_delta": -0.340427721469532,
+      "agreed": 462,
+      "flagged": 59,
+      "q4k_correct": 276,
+      "nvfp4_correct": 279
+    },
+    {
+      "id": "chat/ed40566d84c1f6bd",
+      "positions": 676,
+      "doc_delta": -0.09964608528071969,
+      "agreed": 584,
+      "flagged": 69,
+      "q4k_correct": 401,
+      "nvfp4_correct": 392
+    },
+    {
+      "id": "chat/fb5fd2f36fa01f70",
+      "positions": 178,
+      "doc_delta": -0.19395462483276688,
+      "agreed": 159,
+      "flagged": 13,
+      "q4k_correct": 118,
+      "nvfp4_correct": 125
+    },
+    {
+      "id": "chat/fe341f93ba576b57",
+      "positions": 1077,
+      "doc_delta": -0.23310454465943653,
+      "agreed": 875,
+      "flagged": 159,
+      "q4k_correct": 479,
+      "nvfp4_correct": 472
+    }
+  ],
+  "code": [
+    {
+      "id": "code/apps/erllama/c_src/erllama_chat_nif.cpp",
+      "positions": 1280,
+      "doc_delta": 0.017900024656346686,
+      "agreed": 1224,
+      "flagged": 26,
+      "q4k_correct": 1113,
+      "nvfp4_correct": 1108
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_mtmd_nif.cpp",
+      "positions": 1280,
+      "doc_delta": 0.0007771632415442832,
+      "agreed": 1206,
+      "flagged": 41,
+      "q4k_correct": 1079,
+      "nvfp4_correct": 1081
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_nif.c",
+      "positions": 1280,
+      "doc_delta": -0.004418866804759861,
+      "agreed": 1202,
+      "flagged": 39,
+      "q4k_correct": 995,
+      "nvfp4_correct": 991
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_nif_adapter.c",
+      "positions": 1280,
+      "doc_delta": -0.0011428043178351062,
+      "agreed": 1228,
+      "flagged": 28,
+      "q4k_correct": 1100,
+      "nvfp4_correct": 1101
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_nif_chat_template.c",
+      "positions": 1280,
+      "doc_delta": 0.0013527515634225154,
+      "agreed": 1210,
+      "flagged": 27,
+      "q4k_correct": 1050,
+      "nvfp4_correct": 1050
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_nif_context.c",
+      "positions": 1280,
+      "doc_delta": 0.024017047659921364,
+      "agreed": 1226,
+      "flagged": 32,
+      "q4k_correct": 1145,
+      "nvfp4_correct": 1140
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_nif_decode.c",
+      "positions": 1280,
+      "doc_delta": 0.019385758757957287,
+      "agreed": 1158,
+      "flagged": 78,
+      "q4k_correct": 964,
+      "nvfp4_correct": 945
+    },
+    {
+      "id": "code/apps/erllama/c_src/erllama_nif_kv.c",
+      "positions": 1280,
+      "doc_delta": -0.022391647402100957,
+      "agreed": 1191,
+      "flagged": 46,
+      "q4k_correct": 992,
+      "nvfp4_correct": 996
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_cache_disk_srv.erl",
+      "positions": 1280,
+      "doc_delta": 0.0010221715515078534,
+      "agreed": 1194,
+      "flagged": 37,
+      "q4k_correct": 987,
+      "nvfp4_correct": 997
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_cache_key.erl",
+      "positions": 1280,
+      "doc_delta": 0.01256215930000833,
+      "agreed": 1188,
+      "flagged": 50,
+      "q4k_correct": 1015,
+      "nvfp4_correct": 1005
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_cache_kvc.erl",
+      "positions": 1280,
+      "doc_delta": 0.01091650349663203,
+      "agreed": 1209,
+      "flagged": 31,
+      "q4k_correct": 1020,
+      "nvfp4_correct": 1021
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_cache_meta_srv.erl",
+      "positions": 1280,
+      "doc_delta": -0.008535487262035558,
+      "agreed": 1140,
+      "flagged": 73,
+      "q4k_correct": 868,
+      "nvfp4_correct": 879
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_cache_policy.erl",
+      "positions": 1280,
+      "doc_delta": 0.003958871135222043,
+      "agreed": 1187,
+      "flagged": 48,
+      "q4k_correct": 1027,
+      "nvfp4_correct": 1017
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_cache_writer.erl",
+      "positions": 1280,
+      "doc_delta": -0.004209876868247082,
+      "agreed": 1207,
+      "flagged": 37,
+      "q4k_correct": 1051,
+      "nvfp4_correct": 1058
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_chat.erl",
+      "positions": 1280,
+      "doc_delta": -0.011192349909838088,
+      "agreed": 1175,
+      "flagged": 57,
+      "q4k_correct": 1021,
+      "nvfp4_correct": 1029
+    },
+    {
+      "id": "code/apps/erllama/src/erllama_inflight.erl",
+      "positions": 1280,
+      "doc_delta": 0.015555957757225113,
+      "agreed": 1186,
+      "flagged": 43,
+      "q4k_correct": 985,
+      "nvfp4_correct": 986
+    }
+  ],
+  "long": [
+    {
+      "id": "long/A System of Practical Medicine By American Authors Vol. II b",
+      "positions": 2048,
+      "doc_delta": 0.010468011430036178,
+      "agreed": 1897,
+      "flagged": 21,
+      "q4k_correct": 1266,
+      "nvfp4_correct": 1254
+    },
+    {
+      "id": "long/Frank Merriwell Down South by Burt L. Standish",
+      "positions": 2048,
+      "doc_delta": 0.009679624483525532,
+      "agreed": 1856,
+      "flagged": 39,
+      "q4k_correct": 1166,
+      "nvfp4_correct": 1161
+    },
+    {
+      "id": "long/K by Mary Roberts Rinehart",
+      "positions": 2048,
+      "doc_delta": -0.007908159028235457,
+      "agreed": 1830,
+      "flagged": 57,
+      "q4k_correct": 1074,
+      "nvfp4_correct": 1087
+    },
+    {
+      "id": "long/Old Mortality Complete by Sir Walter Scott",
+      "positions": 2048,
+      "doc_delta": 0.044761183460610116,
+      "agreed": 1776,
+      "flagged": 109,
+      "q4k_correct": 1207,
+      "nvfp4_correct": 1194
+    },
+    {
+      "id": "long/The Forester's Daughter by Hamlin Garland",
+      "positions": 2048,
+      "doc_delta": 0.0007918755727812489,
+      "agreed": 1869,
+      "flagged": 30,
+      "q4k_correct": 1068,
+      "nvfp4_correct": 1060
+    },
+    {
+      "id": "long/The Lawton Girl by Harold Frederic",
+      "positions": 2048,
+      "doc_delta": 0.011349744720375716,
+      "agreed": 1813,
+      "flagged": 55,
+      "q4k_correct": 1029,
+      "nvfp4_correct": 1022
+    },
+    {
+      "id": "long/The Ragged Trousered Philanthropists by Robert Tressell",
+      "positions": 2048,
+      "doc_delta": 0.0010002827261574349,
+      "agreed": 1853,
+      "flagged": 62,
+      "q4k_correct": 1191,
+      "nvfp4_correct": 1191
+    },
+    {
+      "id": "long/The Wonders Of Instinct by J. H. Fabre",
+      "positions": 2048,
+      "doc_delta": 0.008556196065408915,
+      "agreed": 1823,
+      "flagged": 60,
+      "q4k_correct": 1114,
+      "nvfp4_correct": 1108
+    }
+  ],
+  "multilingual": [
+    {
+      "id": "multilingual/ar_EG/test-en-news_newsrepublic.com.6817",
+      "positions": 664,
+      "doc_delta": 0.024838967903138304,
+      "agreed": 575,
+      "flagged": 43,
+      "q4k_correct": 376,
+      "nvfp4_correct": 381
+    },
+    {
+      "id": "multilingual/ar_EG/test-en-social_111975537143453440",
+      "positions": 549,
+      "doc_delta": 0.0038932548055205514,
+      "agreed": 455,
+      "flagged": 46,
+      "q4k_correct": 288,
+      "nvfp4_correct": 294
+    },
+    {
+      "id": "multilingual/de_DE/test-en-news_newsrepublic.com.6817",
+      "positions": 525,
+      "doc_delta": 0.024256871070934855,
+      "agreed": 473,
+      "flagged": 16,
+      "q4k_correct": 312,
+      "nvfp4_correct": 311
+    },
+    {
+      "id": "multilingual/de_DE/test-en-news_scotsman.87445",
+      "positions": 696,
+      "doc_delta": -0.0050583248248013924,
+      "agreed": 621,
+      "flagged": 23,
+      "q4k_correct": 415,
+      "nvfp4_correct": 409
+    },
+    {
+      "id": "multilingual/es_MX/test-en-news_scotsman.87458",
+      "positions": 871,
+      "doc_delta": 0.002201157818286054,
+      "agreed": 800,
+      "flagged": 20,
+      "q4k_correct": 488,
+      "nvfp4_correct": 489
+    },
+    {
+      "id": "multilingual/es_MX/test-en-social_111977447547284544",
+      "positions": 470,
+      "doc_delta": -0.004276126016130623,
+      "agreed": 393,
+      "flagged": 30,
+      "q4k_correct": 211,
+      "nvfp4_correct": 216
+    },
+    {
+      "id": "multilingual/fr_FR/test-en-news_scotsman.87519",
+      "positions": 628,
+      "doc_delta": 0.0019183763094149304,
+      "agreed": 576,
+      "flagged": 21,
+      "q4k_correct": 395,
+      "nvfp4_correct": 394
+    },
+    {
+      "id": "multilingual/fr_FR/test-en-social_112111346044907536",
+      "positions": 360,
+      "doc_delta": 0.008081676682677123,
+      "agreed": 318,
+      "flagged": 9,
+      "q4k_correct": 176,
+      "nvfp4_correct": 174
+    },
+    {
+      "id": "multilingual/hi_IN/test-en-news_newsrepublic.com.6817",
+      "positions": 960,
+      "doc_delta": 0.003267917632067085,
+      "agreed": 914,
+      "flagged": 22,
+      "q4k_correct": 766,
+      "nvfp4_correct": 769
+    },
+    {
+      "id": "multilingual/hi_IN/test-en-social_112111193384667328",
+      "positions": 960,
+      "doc_delta": -0.010076527903986363,
+      "agreed": 896,
+      "flagged": 35,
+      "q4k_correct": 695,
+      "nvfp4_correct": 694
+    },
+    {
+      "id": "multilingual/ja_JP/test-en-literary_fight_above_the_trees_chunk_2_words_991",
+      "positions": 960,
+      "doc_delta": -0.040349880391275,
+      "agreed": 819,
+      "flagged": 64,
+      "q4k_correct": 523,
+      "nvfp4_correct": 523
+    },
+    {
+      "id": "multilingual/ja_JP/test-en-literary_the_other_side_stormfall_chunk_1_words_992",
+      "positions": 960,
+      "doc_delta": -0.007912071128425794,
+      "agreed": 862,
+      "flagged": 35,
+      "q4k_correct": 568,
+      "nvfp4_correct": 569
+    },
+    {
+      "id": "multilingual/ru_RU/test-en-literary_fight_above_the_trees_chunk_2_words_991",
+      "positions": 960,
+      "doc_delta": 0.022756643943344528,
+      "agreed": 840,
+      "flagged": 35,
+      "q4k_correct": 540,
+      "nvfp4_correct": 538
+    },
+    {
+      "id": "multilingual/ru_RU/test-en-social_111975537143453440",
+      "positions": 480,
+      "doc_delta": 0.023843949541128635,
+      "agreed": 417,
+      "flagged": 25,
+      "q4k_correct": 241,
+      "nvfp4_correct": 238
+    },
+    {
+      "id": "multilingual/zh_CN/test-en-literary_detestable_chunk_1_words_982",
+      "positions": 960,
+      "doc_delta": -0.039249518927508324,
+      "agreed": 838,
+      "flagged": 35,
+      "q4k_correct": 402,
+      "nvfp4_correct": 411
+    },
+    {
+      "id": "multilingual/zh_CN/test-en-literary_fight_above_the_trees_chunk_2_words_991",
+      "positions": 960,
+      "doc_delta": 0.06229119607013013,
+      "agreed": 803,
+      "flagged": 60,
+      "q4k_correct": 459,
+      "nvfp4_correct": 459
+    }
+  ]
+}

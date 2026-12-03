@@ -1,0 +1,6 @@
+Thu Dec  3 02:13:58 UTC 2026
+Stopping rank 0 here (up to 45 s; requests in progress get TF_DRAIN_S to finish).
+Stopping rank 1 on 10.100.168.1.
+Stopped both ranks. Logs saved to /home/benoitc/GLM-5.3-Flash-DGX-Sparks-1104/logs/glm53-spark-20261203T021400Z-3405312.tar.gz (newest 10 kept).
+Mars
+Thu Dec  3 02:54:27 UTC 2026

@@ -1,7 +1,92 @@
 {
-  "stage": "two-host smoke",
-  "matched_window": null,
-  "quality_scores": null,
+  "stage": "matched trial complete",
+  "matched_window": {
+    "q4k": {
+      "tps_repeats": [
+        48.71479157384247,
+        47.88639643502216,
+        48.732098407336366
+      ],
+      "mean_tps": 48.44442880540033,
+      "median_ttft_ms": 920.6988216610625,
+      "mean_verify_ms": 119.87961992673253,
+      "mean_output_per_native_round": 6.8066478456678094,
+      "mean_acceptance": 0.7421373315871331
+    },
+    "nvfp4": {
+      "tps_repeats": [
+        42.595097532400715,
+        42.39720974945093,
+        41.70832240531116
+      ],
+      "mean_tps": 42.23354322905427,
+      "median_ttft_ms": 997.6062525529414,
+      "mean_verify_ms": 141.17831353505136,
+      "mean_output_per_native_round": 6.896770412358508,
+      "mean_acceptance": 0.7575884984434045
+    }
+  },
+  "quality_scores": {
+    "workloads": {
+      "chat": {
+        "documents": 16,
+        "positions": 8380,
+        "nll_delta": -0.21709583161506332,
+        "interval": [
+          -0.28038796799243193,
+          -0.15380369523769472
+        ],
+        "agreed": 7076,
+        "flagged": 956,
+        "q4k_correct": 4483,
+        "nvfp4_correct": 4555
+      },
+      "code": {
+        "documents": 16,
+        "positions": 20480,
+        "nll_delta": 0.0034723360346856783,
+        "interval": [
+          -0.003206260082287954,
+          0.010150932151659312
+        ],
+        "agreed": 19131,
+        "flagged": 693,
+        "q4k_correct": 16412,
+        "nvfp4_correct": 16404
+      },
+      "long": {
+        "documents": 8,
+        "positions": 16384,
+        "nll_delta": 0.00983734492883246,
+        "interval": [
+          -0.0031866655283452026,
+          0.022861355386010123
+        ],
+        "agreed": 14717,
+        "flagged": 433,
+        "q4k_correct": 9115,
+        "nvfp4_correct": 9077
+      },
+      "multilingual": {
+        "documents": 16,
+        "positions": 11963,
+        "nll_delta": 0.004401722661532169,
+        "interval": [
+          -0.008893723640311824,
+          0.01769716896337616
+        ],
+        "agreed": 10600,
+        "flagged": 519,
+        "q4k_correct": 6855,
+        "nvfp4_correct": 6869
+      }
+    },
+    "overall_nll": -0.049846106997503255,
+    "positions": 57207,
+    "disagreements": 5683,
+    "manual_review": 2601,
+    "downstream_task_evals": null
+  },
   "arms": {
     "nvfp4": {
       "pin": "111f429748689473e3c7250278cb1e45e2b44892",
@@ -103,7 +188,12 @@
     "real_reply": "Mars",
     "launch_unchanged": true
   },
-  "follower_teardown": "Both arms logged a CUDA error after Erlang monitoring ports closed. No stack available.",
+  "follower_teardown": {
+    "error": "cudaErrorCudartUnloading (4)",
+    "operation": "cudaGraphExecDestroy(instance)",
+    "scope": "TP test peer shutdown overlaps asynchronous follower cleanup",
+    "evidence": "teardown/rank-3692687.stderr"
+  },
   "local_gate": {
     "otp": "28.3.1",
     "passed": [
@@ -116,9 +206,32 @@
       "dialyzer",
       "xref"
     ],
-    "eunit": 786,
+    "eunit": 788,
     "proper": 14,
     "ct_pass": 186,
     "ct_skip": 139
+  },
+  "pre_scoring_commit": "ba70fbdfd2e5a2dec9ba61f8345a4037061241cd",
+  "serving_decision": {
+    "model": "Q4_K",
+    "required_tps": 49.89776166956234,
+    "throughput_gate": false,
+    "greedy_agreement_gate": false,
+    "nll_gate": false,
+    "top1_accuracy_screen": true,
+    "downstream_task_evals": "missing frozen fixtures/scorer/cutoffs"
+  },
+  "verified_archive": {
+    "basename": "window-b844562c.tgz",
+    "sha256": "b844562cb01d4a354ca93a23aa87355d1a255441d59d3580a442f73cacc94f63",
+    "members_verified_per_host": 324,
+    "hosts": [
+      "gx10-fa8e",
+      "gx10-e25e"
+    ]
+  },
+  "free_disk_GiB_after_cleanup": {
+    "gx10-fa8e": 219,
+    "gx10-e25e": 245
   }
 }

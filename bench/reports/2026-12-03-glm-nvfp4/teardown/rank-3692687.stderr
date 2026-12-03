@@ -1,0 +1,20 @@
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 124544 MiB):
+  Device 0: NVIDIA GB10, compute capability 12.1, VMM: yes, VRAM: 124544 MiB
+[os_mon] memory supervisor port (memsup): Erlang has closed
+[os_mon] cpu supervisor port (cpu_sup): Erlang has closed
+CUDA_FATAL pid=3692687 msg=driver shutting down call=cudaGraphExecDestroy(instance) fn=~ggml_cuda_graph source=/home/benoitc/erllama-tp/nvfp4-WQRBsc/build-src/apps/erllama/c_src/llama.cpp/ggml/src/ggml-cuda/../ggml-cuda/graph.cuh:46
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/final-dec03/cuda_diag.so(_Z15ggml_cuda_errorPKcS0_S0_iS0_+0x80)[0xebf8884008a0]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(+0x2863ee8)[0xebf7e1073ee8]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(_ZN25ggml_backend_cuda_contextD1Ev+0x270)[0xebf7e105dbb0]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(+0x284dea0)[0xebf7e105dea0]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(+0x3659c48)[0xebf7e1e69c48]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(_ZN13llama_contextD1Ev+0x548)[0xebf7e0d32aa8]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(llama_free+0x18)[0xebf7e0d32f98]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(erllama_safe_free+0x10)[0xebf7e0955634]
+/home/benoitc/erllama-tp/nvfp4-WQRBsc/engine/_build/test/lib/erllama/priv/erllama_nif.so(nif_free_context+0x88)[0xebf7e094b128]
+/home/benoitc/erllama-tp/otp-28.3.1/erts-16.2/bin/beam.smp(erts_call_dirty_nif+0x190)[0xaae07f5fc6d4]
+/home/benoitc/erllama-tp/otp-28.3.1/erts-16.2/bin/beam.smp(erts_dirty_process_main+0x1b0)[0xaae07f477ab0]
+/home/benoitc/erllama-tp/otp-28.3.1/erts-16.2/bin/beam.smp(+0x7dbc4)[0xaae07f3adbc4]
+/home/benoitc/erllama-tp/otp-28.3.1/erts-16.2/bin/beam.smp(+0x42ec40)[0xaae07f75ec40]
+/lib/aarch64-linux-gnu/libc.so.6(+0x8580c)[0xebf887ef580c]
+/lib/aarch64-linux-gnu/libc.so.6(+0xebb4c)[0xebf887f5bb4c]
