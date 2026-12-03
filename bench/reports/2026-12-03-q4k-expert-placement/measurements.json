@@ -1,0 +1,48 @@
+[
+  {
+    "rank": 0,
+    "weight_buffers": [
+      "CUDA0"
+    ],
+    "cuda_memory_types": [
+      2
+    ],
+    "weight_count": 84,
+    "four_warp_changed_values": 524288,
+    "four_warp_failed_captures": 16,
+    "verified_output_values_per_arm": 1048576,
+    "mean_ms": {
+      "device_stock": 1.15564000625,
+      "mapped_host_stock": 1.200678003125
+    },
+    "projected_ms_saved_per_round": {
+      "mapped_host_stock": -1.8915958687499947
+    },
+    "wins": {
+      "mapped_host_stock": 0
+    }
+  },
+  {
+    "rank": 1,
+    "weight_buffers": [
+      "CUDA0"
+    ],
+    "cuda_memory_types": [
+      2
+    ],
+    "weight_count": 84,
+    "four_warp_changed_values": 524288,
+    "four_warp_failed_captures": 16,
+    "verified_output_values_per_arm": 1048576,
+    "mean_ms": {
+      "device_stock": 1.152038,
+      "mapped_host_stock": 1.149877015625
+    },
+    "projected_ms_saved_per_round": {
+      "mapped_host_stock": 0.09076134374999567
+    },
+    "wins": {
+      "mapped_host_stock": 11
+    }
+  }
+]
