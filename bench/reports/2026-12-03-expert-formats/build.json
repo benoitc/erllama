@@ -1,0 +1,13 @@
+{
+  "gr8_revision": "ccce11ed1de7c58e2bf24b2fe61994d6a58219b2",
+  "target": "engine/kernels/tests/k1_v2_test.cu",
+  "cuda": "13.0.88",
+  "compiler_flags": "-O2 -std=c++17 -gencode=arch=compute_121a,code=sm_121a -DG6_NR=2 -DG6_MODEL_FLASH=1 -Iengine -Iengine/kernels -Iengine/knobs-rs",
+  "link_inputs": ["k1_v2.o", "engine/loader/g6pack.cpp", "engine/loader/devimage.cpp", "libgr8knobs.a", "-lcublas", "-lpthread", "-ldl", "-lm"],
+  "knobs_build": "cargo rustc --release --locked -j 2 --target aarch64-unknown-linux-gnu --manifest-path engine/knobs-rs/Cargo.toml --features capi --lib --crate-type staticlib",
+  "device_image_sha256_both_hosts": "06ee49e9e05030deae47c326bb073d519f61fec39fcba9c488555d29780c0f12",
+  "host_elf_sha256": ["5f85f2a246f79b5faca6c8ea2a302c8827fd9a8439e5750dd8a6e6ae226b0fbc", "bd6f096e880d7d38f72e03279561d8d1727d5baed1ded23625da4249dd32ad0b"],
+  "ldd_unresolved": [0, 0],
+  "invalid_argument_rejected_before_model_load": [true, true],
+  "gpu_kernel_run": false
+}

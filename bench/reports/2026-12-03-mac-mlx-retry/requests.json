@@ -1,0 +1,158 @@
+[
+  {
+    "pass_number": 1,
+    "prompt": 1,
+    "phase": "cold",
+    "ttft_ms": 778.7128752097487,
+    "wall_s": 10.608101916965097,
+    "visible_tokens": 128,
+    "cached_tokens": 0,
+    "timings": []
+  },
+  {
+    "pass_number": 1,
+    "prompt": 1,
+    "phase": "retry",
+    "ttft_ms": 308.9502500370145,
+    "wall_s": 10.321223792154342,
+    "visible_tokens": 128,
+    "cached_tokens": 55,
+    "timings": [
+      "RETRY_READ ram 8",
+      "RETRY_STAGE 157493745 119351",
+      "RETRY_RESTORE 22553000",
+      "RETRY_PREFILL 1 77999584",
+      "RETRY_FIRST_DECODE 74932041"
+    ]
+  },
+  {
+    "pass_number": 1,
+    "prompt": 2,
+    "phase": "cold",
+    "ttft_ms": 986.2629999406636,
+    "wall_s": 19.839070625137538,
+    "visible_tokens": 128,
+    "cached_tokens": 0,
+    "timings": []
+  },
+  {
+    "pass_number": 1,
+    "prompt": 2,
+    "phase": "retry",
+    "ttft_ms": 249.1379166021943,
+    "wall_s": 11.785394458565861,
+    "visible_tokens": 128,
+    "cached_tokens": 54,
+    "timings": [
+      "RETRY_READ ram 8",
+      "RETRY_STAGE 157428205 57046",
+      "RETRY_RESTORE 9346000",
+      "RETRY_PREFILL 1 86366500",
+      "RETRY_FIRST_DECODE 85198375"
+    ]
+  },
+  {
+    "pass_number": 1,
+    "prompt": 3,
+    "phase": "cold",
+    "ttft_ms": 966.4825000800192,
+    "wall_s": 11.417912874836475,
+    "visible_tokens": 128,
+    "cached_tokens": 0,
+    "timings": []
+  },
+  {
+    "pass_number": 1,
+    "prompt": 3,
+    "phase": "retry",
+    "ttft_ms": 214.79470934718847,
+    "wall_s": 10.639125584159046,
+    "visible_tokens": 128,
+    "cached_tokens": 53,
+    "timings": [
+      "RETRY_READ ram 6",
+      "RETRY_STAGE 157362665 48242",
+      "RETRY_RESTORE 6097917",
+      "RETRY_PREFILL 1 75927125",
+      "RETRY_FIRST_DECODE 75777875"
+    ]
+  },
+  {
+    "pass_number": 2,
+    "prompt": 3,
+    "phase": "cold",
+    "ttft_ms": 845.9054999984801,
+    "wall_s": 11.166623292025179,
+    "visible_tokens": 128,
+    "cached_tokens": 0,
+    "timings": []
+  },
+  {
+    "pass_number": 2,
+    "prompt": 3,
+    "phase": "retry",
+    "ttft_ms": 221.29770880565047,
+    "wall_s": 10.347295208834112,
+    "visible_tokens": 128,
+    "cached_tokens": 53,
+    "timings": [
+      "RETRY_READ ram 6",
+      "RETRY_STAGE 157362665 43047",
+      "RETRY_RESTORE 14808625",
+      "RETRY_PREFILL 1 79464375",
+      "RETRY_FIRST_DECODE 76177292"
+    ]
+  },
+  {
+    "pass_number": 2,
+    "prompt": 2,
+    "phase": "cold",
+    "ttft_ms": 846.2726669386029,
+    "wall_s": 10.931244958657771,
+    "visible_tokens": 128,
+    "cached_tokens": 0,
+    "timings": []
+  },
+  {
+    "pass_number": 2,
+    "prompt": 2,
+    "phase": "retry",
+    "ttft_ms": 262.49808399006724,
+    "wall_s": 10.523707333952188,
+    "visible_tokens": 128,
+    "cached_tokens": 54,
+    "timings": [
+      "RETRY_READ ram 7",
+      "RETRY_STAGE 157428205 92853",
+      "RETRY_RESTORE 6132458",
+      "RETRY_PREFILL 1 78838916",
+      "RETRY_FIRST_DECODE 74405417"
+    ]
+  },
+  {
+    "pass_number": 2,
+    "prompt": 1,
+    "phase": "cold",
+    "ttft_ms": 885.2437920868397,
+    "wall_s": 10.978428542148322,
+    "visible_tokens": 128,
+    "cached_tokens": 0,
+    "timings": []
+  },
+  {
+    "pass_number": 2,
+    "prompt": 1,
+    "phase": "retry",
+    "ttft_ms": 248.88766696676612,
+    "wall_s": 10.112499332986772,
+    "visible_tokens": 128,
+    "cached_tokens": 55,
+    "timings": [
+      "RETRY_READ ram 8",
+      "RETRY_STAGE 157493745 76866",
+      "RETRY_RESTORE 8930042",
+      "RETRY_PREFILL 1 78966709",
+      "RETRY_FIRST_DECODE 73748833"
+    ]
+  }
+]

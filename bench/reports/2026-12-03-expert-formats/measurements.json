@@ -1,0 +1,19 @@
+{
+  "inputs_per_rank": 16,
+  "ranks": 2,
+  "distinct_experts_per_sample_mean": 45.4375,
+  "mean_packed_gate_up_MB_per_rank_per_sampled_layer": {
+    "q4_k": 214.401,
+    "k2": 95.289,
+    "k3": 142.934,
+    "k4": 190.579,
+    "exl3": 190.579
+  },
+  "traffic_basis": "Distinct experts read once for two 4096 by 1024 rank projections. Q4_K block metadata included. Trellis side vectors, indices, rotations, padding, duplicate reads and activation traffic excluded.",
+  "exlr8_sample_units": 24,
+  "gr8_same_format_checked_tile_values": 12582912,
+  "exlr8_cpu_projection_values": 4608,
+  "cuda_kernel_ms": null,
+  "four_user_http_tok_s": null,
+  "downstream_task_scores": null
+}
