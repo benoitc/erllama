@@ -1,4 +1,4 @@
-"""Build and validate a full contiguous TP=2 K3 gate/up pack for each GB10."""
+"""Build and validate a full contiguous TP=2 EXLR8 gate/up pack for each GB10."""
 
 import argparse
 import concurrent.futures
@@ -16,8 +16,9 @@ import xxhash
 
 from fetch import digest, fetch, index_data, REV
 import prepare
+from width import RANK_BYTES, UNIT, WIDTH
 
-BASE = Path.home() / "erllama-tp" / "k3-serving-20261204"
+BASE = Path.home() / "erllama-tp" / f"k{WIDTH}-serving-20261204"
 PEER = ("gx10-e25e.local", "gx10-fa8e.local")
 GR8 = "ccce11ed1de7c58e2bf24b2fe61994d6a58219b2"
 
@@ -29,7 +30,7 @@ def readback(folder, rank, layer, ref, cb, unit_digests):
     pack = group.with_suffix(".pack")
     md = json.loads(manifest.read_text())
     expected_shape = {
-        "fc1": (288 * 8 * 2 * 196608,),
+        "fc1": (288 * 8 * 2 * UNIT,),
         "sg": (2, 4096),
         "table": (289, 6),
         "v2": (288 * 8, 3, 128),
@@ -51,11 +52,11 @@ def readback(folder, rank, layer, ref, cb, unit_digests):
     if (
         set(tensor) != set(expected_shape)
         or md["rank"] != rank
-        or pack.stat().st_size != 908066816
+        or pack.stat().st_size != RANK_BYTES
     ):
         raise ValueError("incomplete pack")
     table = tensor["table"]
-    tchk = ref("k3.checksum")
+    tchk = ref(f"k{WIDTH}.checksum")
     if np.any(table[288]) or np.any(tensor["v2"][:, 2]):
         raise ValueError("unexpected shared or down rows")
     if not np.array_equal(
@@ -65,19 +66,19 @@ def readback(folder, rank, layer, ref, cb, unit_digests):
     for e in range(288):
         off, unused, start, count, width, first = map(int, table[e])
         if (off, unused, start, count, width, first) != (
-            e * 8 * 2 * 196608,
+            e * 8 * 2 * UNIT,
             0,
             8 * e,
             8,
-            3,
+            WIDTH,
             8 * rank,
         ):
             raise ValueError(f"{layer}/{e} bad native offset")
         for b in range(8):
             h = b + rank * 8
             for p in (0, 1):
-                lo = off + (2 * b + p) * 196608
-                data = tensor["fc1"][lo : lo + 196608]
+                lo = off + (2 * b + p) * UNIT
+                data = tensor["fc1"][lo : lo + UNIT]
                 chan = tensor["v2"][start + b, p]
                 scale = tensor["v1b"][start + b, p]
                 chk = xxhash.xxh64(data)
@@ -102,7 +103,7 @@ def emit(group, work, download):
     ranks = []
     for rank in range(2):
         r = prepare.build(
-            work, group, layer, 3, ref, cb, experts, rank, contiguous=True
+            work, group, layer, WIDTH, ref, cb, experts, rank, contiguous=True
         )
         readback(group, rank, layer, ref, cb, units)
         ranks.append(r)
@@ -112,7 +113,7 @@ def emit(group, work, download):
         model=download["model"],
         revision=REV,
         gr8=GR8,
-        width=3,
+        width=WIDTH,
         layer=layer,
         codebook=cb,
         ownership="stock-contiguous",
@@ -135,7 +136,8 @@ def verify_path(group, rank):
     )
     data = json.loads((group / "receipt.json").read_text())
     if (
-        data["source_units"] != 9216
+        data["width"] != WIDTH
+        or data["source_units"] != 9216
         or data["ownership"] != "stock-contiguous"
         or data["revision"] != REV
     ):
@@ -145,7 +147,7 @@ def verify_path(group, rank):
 def publish(staging, rank, layer):
     peer = PEER[rank]
     other = 1 - rank
-    rel = f"erllama-tp/k3-serving-20261204/packs/l{layer:03d}/k3"
+    rel = f"erllama-tp/k{WIDTH}-serving-20261204/packs/l{layer:03d}/k{WIDTH}"
     loc = Path.home() / rel
     rem = rel + ".upload"
     common = ["unit-sha256.bin", "release.index.safetensors", "receipt.json"]
@@ -176,13 +178,13 @@ def publish(staging, rank, layer):
             "ssh",
             peer,
             f"set -e; cd {rem}; sha256sum --quiet -c SHA256SUMS.rank{other}; "
-            f"cd ..; if test -d k3; then cmp k3/receipt.json k3.upload/receipt.json; mv -f k3.upload/* k3/; rmdir k3.upload; else mv k3.upload k3; fi",
+            f"cd ..; if test -d k{WIDTH}; then cmp k{WIDTH}/receipt.json k{WIDTH}.upload/receipt.json; mv -f k{WIDTH}.upload/* k{WIDTH}/; rmdir k{WIDTH}.upload; else mv k{WIDTH}.upload k{WIDTH}; fi",
         ],
         check=True,
     )
     loc.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=loc.parent) as tmp:
-        target = Path(tmp) / "k3"
+        target = Path(tmp) / f"k{WIDTH}"
         target.mkdir()
         for name in common + [
             f"rank{rank}.pack",
@@ -206,7 +208,11 @@ def prepare_source(scratch, layer):
     marker = scratch / f"layer-{layer:03d}" / "download.json"
     if marker.is_file():
         rec = json.loads(marker.read_text())
-        if rec["revision"] == REV and rec["routed_bytes"] == 1811939328:
+        if (
+            rec["revision"] == REV
+            and rec.get("width") == WIDTH
+            and rec["routed_bytes"] == 288 * 2 * 16 * UNIT
+        ):
             return marker.parent, rec
     return fetch(scratch, layer)
 
@@ -221,13 +227,13 @@ def run(rank, pilot_only):
     for layer in plan.copy():
         note = receipts / f"layer-{layer:03d}.json"
         if note.exists():
-            loc = BASE / "packs" / f"l{layer:03d}" / "k3"
+            loc = BASE / "packs" / f"l{layer:03d}" / f"k{WIDTH}"
             verify_path(loc, rank)
             subprocess.run(
                 [
                     "ssh",
                     PEER[rank],
-                    f"cd erllama-tp/k3-serving-20261204/packs/l{layer:03d}/k3 && sha256sum --quiet -c SHA256SUMS.rank{1 - rank}",
+                    f"cd erllama-tp/k{WIDTH}-serving-20261204/packs/l{layer:03d}/k{WIDTH} && sha256sum --quiet -c SHA256SUMS.rank{1 - rank}",
                 ],
                 check=True,
             )

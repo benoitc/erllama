@@ -6,6 +6,7 @@
 #include "erllama_nif_int.h"
 #include "erllama_mtp.h"
 #include "erllama_safe.h"
+#include "ggml-erllama-k3.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -27,10 +28,12 @@ ERL_NIF_TERM nif_kv_format(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
     char buf[192];
     const char *layers = getenv("ERLLAMA_K3_LAYERS");
     const char *id = getenv("ERLLAMA_K3_ID");
-    if (layers && (!id || strlen(id) != 64 || strspn(id, "0123456789abcdef") != 64 ||
+    const int width = ggml_erllama_exlr8_width();
+    if (layers && (!width || !id || strlen(id) != 64 || strspn(id, "0123456789abcdef") != 64 ||
                    (strcmp(layers, "all") && strcmp(layers, "18,43")))) return enif_make_badarg(env);
+    const char *variant = !layers ? "" : width == 4 ? "/erllama-k4-v1=" : "/erllama-k3-v1=";
     int n = snprintf(buf, sizeof(buf), "llama.cpp/%s/seq-v%d%s%s%s%s",
-                     ERLLAMA_LLAMA_TAG, (int) LLAMA_STATE_SEQ_VERSION, layers ? "/erllama-k3-v1=" : "",
+                     ERLLAMA_LLAMA_TAG, (int) LLAMA_STATE_SEQ_VERSION, variant,
                      layers ? id : "", layers ? "/layers=" : "", layers ? layers : "");
     if (n < 0 || (size_t) n >= sizeof(buf)) {
         return enif_make_badarg(env);

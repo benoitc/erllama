@@ -1,10 +1,12 @@
-"""Fingerprint a complete stage across a named group of contiguous K3 layer packs."""
+"""Fingerprint a complete stage across a named group of contiguous EXLR8 layer packs."""
 
 import argparse
 import hashlib
 import json
 from pathlib import Path
 import subprocess
+
+from width import RANK_BYTES, WIDTH
 
 REV = "dd31288aa3a2a29456d682e4b135548b596c70f7"
 GROUPS = {"pilot": (18, 43), "staged": (3, 4, 18, 43), "full": tuple(range(3, 45))}
@@ -14,7 +16,7 @@ def identity(root, name, rank, verify):
     lines = []
     manifests = []
     for layer in GROUPS[name]:
-        rel = f"l{layer:03d}/k3"
+        rel = f"l{layer:03d}/k{WIDTH}"
         folder = root / rel
         blob = (folder / "receipt.json").read_bytes()
         meta = json.loads(blob)
@@ -25,12 +27,16 @@ def identity(root, name, rank, verify):
             meta["source_units"],
             meta["ownership"],
             meta["experts"],
-        ) != (REV, 3, layer, 9216, "stock-contiguous", list(range(288))):
+        ) != (REV, WIDTH, layer, 9216, "stock-contiguous", list(range(288))):
             raise ValueError(f"{rel}: wrong layer or source")
         if len(meta["ranks"]) != 2:
             raise ValueError("incomplete rank pair")
         for side, arm in enumerate(meta["ranks"]):
-            if arm["rank"] != side or arm["bytes"] != 908066816 or arm["units"] != 4608:
+            if (
+                arm["rank"] != side
+                or arm["bytes"] != RANK_BYTES
+                or arm["units"] != 4608
+            ):
                 raise ValueError(f"{rel}: incomplete pack")
             if arm["global_halves"] != {
                 str(e): list(range(8 * side, 8 * side + 8)) for e in range(288)

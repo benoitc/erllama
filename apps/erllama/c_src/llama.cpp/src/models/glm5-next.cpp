@@ -1,4 +1,5 @@
 #include "models.h"
+#include "ggml-erllama-k3.h"
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -82,7 +83,7 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
         const char * root = std::getenv("ERLLAMA_K3_ROOT");
         const char * rank = std::getenv("ERLLAMA_K3_RANK");
         const char * lib = std::getenv("ERLLAMA_K3_PLUGIN");
-        if ((!id || std::strlen(id) != 64 || std::strspn(id, "0123456789abcdef") != 64) ||
+        if (!ggml_erllama_exlr8_width() || (!id || std::strlen(id) != 64 || std::strspn(id, "0123456789abcdef") != 64) ||
             !root || root[0] != '/' || !lib || lib[0] != '/' || !rank ||
             (std::strcmp(rank,"0") && std::strcmp(rank,"1")) ||
             (std::strcmp(k3_layers,"18,43") && std::strcmp(k3_layers,"all")) ||

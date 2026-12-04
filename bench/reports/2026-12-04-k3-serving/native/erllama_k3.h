@@ -20,6 +20,8 @@ int erllama_k3_create_v1(int device, int rank, void **context, char *error,
                          size_t error_size);
 int erllama_k3_load_v1(void *context, int layer, const char *pack_prefix,
                        char *error, size_t error_size);
+int erllama_k4_load_v1(void *context, int layer, const char *pack_prefix,
+                       char *error, size_t error_size);
 /* Device tensors with unit innermost stride. Other strides are bytes.
  * x[rows,4096], ids[rows,8], out[rows,8,1024]; -1 routes produce zero.
  * The current CUDA device must match context's device. */

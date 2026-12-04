@@ -1,11 +1,19 @@
 diff --git a/ggml/include/ggml-erllama-k3.h b/ggml/include/ggml-erllama-k3.h
 new file mode 100644
-index 0000000..cd1b355
+index 0000000..4414263
 --- /dev/null
 +++ b/ggml/include/ggml-erllama-k3.h
-@@ -0,0 +1,10 @@
+@@ -0,0 +1,18 @@
 +#pragma once
 +#include "ggml.h"
++#include <stdlib.h>
++#include <string.h>
++
++static inline int ggml_erllama_exlr8_width(void) {
++    const char * width = getenv("ERLLAMA_EXLR8_WIDTH");
++    if (!width || strcmp(width, "3") == 0) return 3;
++    return strcmp(width, "4") == 0 ? 4 : 0;
++}
 +
 +// The custom CPU callback occupies the start of op_params. The last two
 +// words survive scheduler copies and distinguish this op from ordinary callbacks.
@@ -55,10 +63,10 @@ index e40195b..69035a7 100644
  
 diff --git a/ggml/src/ggml-cuda/erllama-k3.cuh b/ggml/src/ggml-cuda/erllama-k3.cuh
 new file mode 100644
-index 0000000..28a9fe1
+index 0000000..3637f6f
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/erllama-k3.cuh
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,124 @@
 +#pragma once
 +#include "ggml-erllama-k3.h"
 +
@@ -76,6 +84,7 @@ index 0000000..28a9fe1
 +    void * library = nullptr;
 +    void * context = nullptr;
 +    int rank = -1;
++    int width = 0;
 +    std::string root;
 +    std::array<bool,45> loaded{};
 +    int (*create)(int,int,void **,char *,size_t) = nullptr;
@@ -106,11 +115,16 @@ index 0000000..28a9fe1
 +    auto s = std::make_unique<erllama_k3_backend>();
 +    const char * plugin = std::getenv("ERLLAMA_K3_PLUGIN"), * root = std::getenv("ERLLAMA_K3_ROOT"), * rank = std::getenv("ERLLAMA_K3_RANK");
 +    if (!plugin || !root || !rank || (std::strcmp(rank,"0") && std::strcmp(rank,"1"))) return false;
++    s->width = ggml_erllama_exlr8_width();
++    if (!s->width) return false;
 +    s->library = dlopen(plugin, RTLD_NOW | RTLD_LOCAL);
 +    if (!s->library) { GGML_LOG_ERROR("K3 dlopen: %s\n", dlerror()); return false; }
 +#define K3_BIND(member) s->member = reinterpret_cast<decltype(s->member)>(dlsym(s->library, "erllama_k3_" #member "_v1")); if (!s->member) return false
-+    K3_BIND(create); K3_BIND(load); K3_BIND(run); K3_BIND(count); K3_BIND(destroy);
++    K3_BIND(create); K3_BIND(run); K3_BIND(count); K3_BIND(destroy);
 +#undef K3_BIND
++    const char * loader = s->width == 4 ? "erllama_k4_load_v1" : "erllama_k3_load_v1";
++    s->load = reinterpret_cast<decltype(s->load)>(dlsym(s->library, loader));
++    if (!s->load) { GGML_LOG_ERROR("EXLR8 missing plugin symbol %s\n", loader); return false; }
 +    s->rank = rank[0] - '0';
 +    s->root = root;
 +    char error[512]{};
@@ -137,7 +151,7 @@ index 0000000..28a9fe1
 +        auto & s = *ctx.concurrent_stream_context->erllama_k3;
 +        if (s.loaded[il]) continue;
 +        char suffix[64], error[512]{};
-+        std::snprintf(suffix,sizeof(suffix),"/l%03d/k3/rank%d",il,s.rank);
++        std::snprintf(suffix,sizeof(suffix),"/l%03d/k%d/rank%d",il,s.width,s.rank);
 +        if (s.load(s.context, il, (s.root + suffix).c_str(), error, sizeof(error)) != 0) {
 +            GGML_LOG_ERROR("K3 load layer %d rank %d: %s\n", il, s.rank, error);
 +            return false;
@@ -344,11 +358,12 @@ index 8dbc603..d09faaf 100644
          //       ggml_prec_set_src(experts, GGML_PREC_BF16, 1);
          //       the amax op cannot be split across devices, so these architectures are denied -sm tensor [TAG_MOE_AMAX_SCALE]
 diff --git a/src/models/glm5-next.cpp b/src/models/glm5-next.cpp
-index 1d8c8d7..daa5eae 100644
+index 1d8c8d7..6f3c927 100644
 --- a/src/models/glm5-next.cpp
 +++ b/src/models/glm5-next.cpp
-@@ -1,4 +1,8 @@
+@@ -1,4 +1,9 @@
  #include "models.h"
++#include "ggml-erllama-k3.h"
 +#include <cstdlib>
 +#include <cstring>
 +#include <fstream>
@@ -356,7 +371,7 @@ index 1d8c8d7..daa5eae 100644
  #include "llama-memory-hybrid-idx.h"
  
  // GLM5-Next (GLM-5.3-Flash): hybrid KDA (linear) + nope MLA with a k-pool DSA indexer,
-@@ -68,6 +72,32 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
+@@ -68,6 +73,32 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
      const int trunk_flags = nf.trunk;
      const int mtp_flags   = nf.mtp;
  
@@ -370,7 +385,7 @@ index 1d8c8d7..daa5eae 100644
 +        const char * root = std::getenv("ERLLAMA_K3_ROOT");
 +        const char * rank = std::getenv("ERLLAMA_K3_RANK");
 +        const char * lib = std::getenv("ERLLAMA_K3_PLUGIN");
-+        if ((!id || std::strlen(id) != 64 || std::strspn(id, "0123456789abcdef") != 64) ||
++        if (!ggml_erllama_exlr8_width() || (!id || std::strlen(id) != 64 || std::strspn(id, "0123456789abcdef") != 64) ||
 +            !root || root[0] != '/' || !lib || lib[0] != '/' || !rank ||
 +            (std::strcmp(rank,"0") && std::strcmp(rank,"1")) ||
 +            (std::strcmp(k3_layers,"18,43") && std::strcmp(k3_layers,"all")) ||
@@ -389,7 +404,7 @@ index 1d8c8d7..daa5eae 100644
      tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, 0);
  
      output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), {n_embd}, 0);
-@@ -163,9 +193,21 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
+@@ -163,9 +194,21 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
              layer.ffn_gate_inp    = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,    "weight", i), {n_embd, n_expert}, flags);
              layer.ffn_exp_probs_b = create_tensor(tn(LLM_TENSOR_FFN_EXP_PROBS_B, "bias",   i), {n_expert}, flags);
  

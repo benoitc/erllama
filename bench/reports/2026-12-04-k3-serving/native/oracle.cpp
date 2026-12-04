@@ -35,15 +35,16 @@ template <class T> std::vector<T> load(const std::string &path, size_t count) {
 }
 
 int main(int argc, char **argv) try {
-  expect(argc == 6,
-         "k3_oracle rank layer pack-prefix input-prefix reference.f32le");
+  expect(argc == 6 || (argc == 7 && std::string(argv[6]) == "4"),
+         "k3_oracle rank layer pack-prefix input-prefix reference.f32le [4]");
   int rank = std::stoi(argv[1]), layer = std::stoi(argv[2]);
   std::string source(argv[4]);
   char detail[512] = {};
   void *s = nullptr;
   int rc = erllama_k3_create_v1(0, rank, &s, detail, sizeof(detail));
   expect(rc == 0, detail);
-  rc = erllama_k3_load_v1(s, layer, argv[3], detail, sizeof(detail));
+  const auto load_pack = argc == 7 ? erllama_k4_load_v1 : erllama_k3_load_v1;
+  rc = load_pack(s, layer, argv[3], detail, sizeof(detail));
   expect(rc == 0, detail);
   auto x = load<float>(source + ".f32le", 8 * hidden);
   auto id = load<int>(source + ".routes.i32le", 8 * picks);

@@ -2,12 +2,16 @@
 
 import csv
 import hashlib
+import os
 import json
 import re
 from pathlib import Path
 
 
-ROOT = Path.home() / "erllama-tp/k3-serving-20261204"
+WIDTH = int(os.environ.get("ERLLAMA_EXLR8_WIDTH", "3"))
+if WIDTH not in (3, 4):
+    raise ValueError(f"unsupported EXLR8 width {WIDTH}")
+ROOT = Path.home() / f"erllama-tp/k{WIDTH}-serving-20261204"
 PACKS = ROOT / "packs"
 LAYERS = {"pilot": (18, 43), "full": tuple(range(3, 45))}
 HEX = re.compile("[0-9a-f]{64}")
@@ -26,7 +30,7 @@ def sha(path):
 def collect_id(arm, rank, check_packs=False):
     lines = []
     for layer in LAYERS[arm]:
-        loc = PACKS / f"l{layer:03d}/k3"
+        loc = PACKS / f"l{layer:03d}/k{WIDTH}"
         receipt = loc / "receipt.json"
         manifest, pack = [
             loc / f"rank{rank}.{ext}" for ext in ("manifest.json", "pack")
@@ -45,7 +49,7 @@ def collect_id(arm, rank, check_packs=False):
                     and sha(path) == values[0],
                     f"local checksum {path}",
                 )
-        lines.append(f"l{layer:03d}/k3 {sha(receipt)}\n")
+        lines.append(f"l{layer:03d}/k{WIDTH} {sha(receipt)}\n")
     content = "".join(lines).encode()
     require(
         content == (PACKS / f"{arm}.layers.sha256").read_bytes(),
@@ -169,18 +173,19 @@ def offline(root):
             and (root / "stock-controller.exit").read_text().strip() == "0",
             "the archived Q4_K controller failed",
         )
-        guard_name = f"guard-r{rank}.jsonl"
-        require(guard_name in checks, "missing original plugin process monitor")
-        finished = [
-            event["job"]
-            for line in (root / guard_name).read_text().splitlines()
-            if (event := json.loads(line)).get("event") == "finished"
-        ]
-        # The replay guard publishes stdout only after the child exits successfully.
-        require(
-            sorted(finished) == [f"L18-rank{rank}", f"L43-rank{rank}"],
-            "incomplete oracle processes",
-        )
+        if WIDTH == 3:
+            guard_name = f"guard-r{rank}.jsonl"
+            require(guard_name in checks, "missing original plugin process monitor")
+            finished = [
+                event["job"]
+                for line in (root / guard_name).read_text().splitlines()
+                if (event := json.loads(line)).get("event") == "finished"
+            ]
+            # The replay guard publishes stdout only after the child exits successfully.
+            require(
+                sorted(finished) == [f"L18-rank{rank}", f"L43-rank{rank}"],
+                "incomplete oracle processes",
+            )
         q4 = f"stock-r{rank}.csv"
         k3 = f"plugin-r{rank}.csv"
         require(
@@ -203,6 +208,7 @@ def offline(root):
         observed = set()
         dimensions = (1, 3, 7, 8, 9, 16, 19)
         counts = {}
+        exits = []
         with (root / k3).open() as f:
             for row in csv.reader(f):
                 if row and row[0] == "replay":
@@ -214,6 +220,8 @@ def offline(root):
                     key = layer, n, v
                     require(key not in observed, "duplicate replay")
                     observed.add(key)
+                if row and row[0] == "exit":
+                    exits.append(tuple(map(int, row[1:])))
                 if row and row[0] == "count":
                     side, layer, c, total = map(int, row[1:])
                     require(
@@ -224,13 +232,20 @@ def offline(root):
                         "incomplete native loop",
                     )
                     counts[layer] = True
+        if WIDTH == 4:
+            require(
+                exits == [(rank, 18, 0), (rank, 43, 0)],
+                "K4 oracle process did not finish",
+            )
         require(
             set(counts) == {18, 43}
             and observed
             == {(layer, n, v) for layer in counts for n in dimensions for v in (0, 1)},
             "same-format K3 replay incomplete",
         )
-    print("archived Q4_K and independent packed K3 output checks passed on both ranks")
+    print(
+        f"archived Q4_K and independent packed K{WIDTH} output checks passed on both ranks"
+    )
 
 
 def main():
@@ -244,7 +259,7 @@ def main():
         d = Path(args[1])
         identity = collect_id(arm, r)
         print(
-            f"ERLLAMA_K3_ROOT={PACKS} ERLLAMA_K3_PLUGIN={ROOT}/native/liberllama_k3.so ERLLAMA_K3_RANK={r} ERLLAMA_K3_LAYERS={'all' if arm == 'full' else '18,43'} ERLLAMA_K3_ID={identity} ERLLAMA_K3_STATS={d}/rank{r}.csv"
+            f"ERLLAMA_EXLR8_WIDTH={WIDTH} ERLLAMA_K3_ROOT={PACKS} ERLLAMA_K3_PLUGIN={ROOT}/native/liberllama_k3.so ERLLAMA_K3_RANK={r} ERLLAMA_K3_LAYERS={'all' if arm == 'full' else '18,43'} ERLLAMA_K3_ID={identity} ERLLAMA_K3_STATS={d}/rank{r}.csv"
         )
     elif cmd == "readiness":
         print(collect_id(arm, int(args[0]), True))

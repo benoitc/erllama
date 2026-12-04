@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import tarfile
 from pathlib import Path
 
@@ -36,20 +37,25 @@ copy_members(
     },
     out,
 )
-copy_members(
-    "2026-12-04-k3-graph-replay",
-    plugin,
-    {
-        "measurements.json": "replay-build.json",
-        **{f"evidence/rank{r}/oracle.csv": f"plugin-r{r}.csv" for r in ranks},
-        **{
-            f"evidence/rank{r}/resident-samples.jsonl": f"guard-r{r}.jsonl"
-            for r in ranks
+if os.environ.get("ERLLAMA_EXLR8_WIDTH", "3") == "4":
+    expected = json.loads(Path("k4-expected.json").read_bytes())[0]
+    build = {"plugin_sha256": expected["artifacts"]["native/liberllama_k3.so"]}
+    plugin = None  # The linked K4 process receipts are produced inside this window.
+else:
+    copy_members(
+        "2026-12-04-k3-graph-replay",
+        plugin,
+        {
+            "measurements.json": "replay-build.json",
+            **{f"evidence/rank{r}/oracle.csv": f"plugin-r{r}.csv" for r in ranks},
+            **{
+                f"evidence/rank{r}/resident-samples.jsonl": f"guard-r{r}.jsonl"
+                for r in ranks
+            },
         },
-    },
-    out,
-)
-build = json.loads((out / "replay-build.json").read_bytes())
+        out,
+    )
+    build = json.loads((out / "replay-build.json").read_bytes())
 (out / "plugin.sha256").write_text(build["plugin_sha256"] + "  liberllama_k3.so\n")
 (out / "sources.json").write_text(
     json.dumps({"stock_archive": stock, "plugin_archive": plugin}) + "\n"

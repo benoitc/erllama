@@ -1,4 +1,4 @@
-"""Fetch just the published routed K3 gate and up ranges for one target layer."""
+"""Fetch just the published routed EXLR8 gate and up ranges for one target layer."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -12,10 +12,11 @@ import time
 
 import numpy as np
 
+from width import UNIT, WIDTH
+
 MODEL = "kindlingai/glm-5.3-flash-exlr8-k2-k3-k4"
 REV = "dd31288aa3a2a29456d682e4b135548b596c70f7"
 ROOT = f"https://huggingface.co/{MODEL}/resolve/{REV}"
-UNIT = 196608
 CHUNK = 32 * 1024 * 1024
 DTYPES = {"U64": "<u8", "I64": "<i8", "I8": "i1", "F16": "<f2"}
 
@@ -80,7 +81,7 @@ def fetch(root, layer):
     work.mkdir(parents=True, exist_ok=True)
     name = f"exlr8-layer-{layer:03d}"
     index = name + ".index.safetensors"
-    wfile = name + ".k3.safetensors"
+    wfile = name + f".k{WIDTH}.safetensors"
     sidecar = get(f"hashes/{index}.sha256", 1024).decode()
     expected, sz = sidecar.split()[:2]
     sz = int(sz)
@@ -102,10 +103,10 @@ def fetch(root, layer):
     h = json.loads(header[8:])
     meta = h["__metadata__"]
     cb = meta["codebook"].split()[0].rstrip(",")
-    if cb not in ("mcg", "pmcgx", "mul1") or meta.get("k") != "3":
+    if cb not in ("mcg", "pmcgx", "mul1") or meta.get("k") != str(WIDTH):
         raise ValueError(f"unhandled codebook or width: {meta}")
     fd = os.open(work / wfile, os.O_CREAT | os.O_RDWR, 0o600)
-    coords = source("k3.index")
+    coords = source(f"k{WIDTH}.index")
     fetched = 0
     cached = 0
     chunks = []
@@ -151,7 +152,7 @@ def fetch(root, layer):
         os.close(fd)
     rec = dict(
         layer=layer,
-        width=3,
+        width=WIDTH,
         revision=REV,
         model=MODEL,
         codebook=cb,

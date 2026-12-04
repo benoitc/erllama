@@ -15,6 +15,7 @@ struct erllama_k3_backend {
     void * library = nullptr;
     void * context = nullptr;
     int rank = -1;
+    int width = 0;
     std::string root;
     std::array<bool,45> loaded{};
     int (*create)(int,int,void **,char *,size_t) = nullptr;
@@ -45,11 +46,16 @@ static bool erllama_k3_open(ggml_backend_cuda_context & ctx) {
     auto s = std::make_unique<erllama_k3_backend>();
     const char * plugin = std::getenv("ERLLAMA_K3_PLUGIN"), * root = std::getenv("ERLLAMA_K3_ROOT"), * rank = std::getenv("ERLLAMA_K3_RANK");
     if (!plugin || !root || !rank || (std::strcmp(rank,"0") && std::strcmp(rank,"1"))) return false;
+    s->width = ggml_erllama_exlr8_width();
+    if (!s->width) return false;
     s->library = dlopen(plugin, RTLD_NOW | RTLD_LOCAL);
     if (!s->library) { GGML_LOG_ERROR("K3 dlopen: %s\n", dlerror()); return false; }
 #define K3_BIND(member) s->member = reinterpret_cast<decltype(s->member)>(dlsym(s->library, "erllama_k3_" #member "_v1")); if (!s->member) return false
-    K3_BIND(create); K3_BIND(load); K3_BIND(run); K3_BIND(count); K3_BIND(destroy);
+    K3_BIND(create); K3_BIND(run); K3_BIND(count); K3_BIND(destroy);
 #undef K3_BIND
+    const char * loader = s->width == 4 ? "erllama_k4_load_v1" : "erllama_k3_load_v1";
+    s->load = reinterpret_cast<decltype(s->load)>(dlsym(s->library, loader));
+    if (!s->load) { GGML_LOG_ERROR("EXLR8 missing plugin symbol %s\n", loader); return false; }
     s->rank = rank[0] - '0';
     s->root = root;
     char error[512]{};
@@ -76,7 +82,7 @@ static bool erllama_k3_prepare(ggml_backend_cuda_context & ctx, ggml_cgraph * g)
         auto & s = *ctx.concurrent_stream_context->erllama_k3;
         if (s.loaded[il]) continue;
         char suffix[64], error[512]{};
-        std::snprintf(suffix,sizeof(suffix),"/l%03d/k3/rank%d",il,s.rank);
+        std::snprintf(suffix,sizeof(suffix),"/l%03d/k%d/rank%d",il,s.width,s.rank);
         if (s.load(s.context, il, (s.root + suffix).c_str(), error, sizeof(error)) != 0) {
             GGML_LOG_ERROR("K3 load layer %d rank %d: %s\n", il, s.rank, error);
             return false;

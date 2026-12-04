@@ -1,0 +1,101 @@
+{
+  "window": {
+    "start_utc": "Fri Dec  4 17:30:45 UTC 2026",
+    "end_utc": "Fri Dec  4 17:39:34 UTC 2026",
+    "exit": 0,
+    "before_after_deployment_identical": true,
+    "after_completion": "Mars",
+    "archive_sha256": "11a09c2286fa14df8cda605eed0c274c1d55163836ba080dc9f5b9b1286d85b6",
+    "verified_manifest_members_per_host": 50,
+    "zero_rank_processes_each_host": true,
+    "memory_guard_running": true,
+    "post_restore_reservation_lock_reacquired": true
+  },
+  "native": {
+    "layers": [
+      18,
+      43
+    ],
+    "width": 4,
+    "rows": [
+      1,
+      3,
+      7,
+      8,
+      9,
+      16,
+      19
+    ],
+    "variants_per_shape": 2,
+    "float_values_compared": 4128768,
+    "changed_values": 0
+  },
+  "http": {
+    "stock": {
+      "requests": 4,
+      "visible_tokens": 64,
+      "wall_s": 3.307030953001231,
+      "cold_aggregate_tok_s": 19.352706675429832,
+      "median_ttft_s": 1.9779745639534667,
+      "rank_reductions": [
+        1350,
+        1350
+      ],
+      "rounds": 9,
+      "accepted": 29,
+      "drafted": 34,
+      "verify_ms_per_round": 133.49755555555555
+    },
+    "pilot": {
+      "requests": 4,
+      "visible_tokens": 64,
+      "wall_s": 22.001764992950484,
+      "cold_aggregate_tok_s": 2.90885754031579,
+      "median_ttft_s": 20.68967937445268,
+      "rank_reductions": [
+        1350,
+        1350
+      ],
+      "rounds": 9,
+      "accepted": 29,
+      "drafted": 34,
+      "verify_ms_per_round": 131.28444444444443
+    }
+  },
+  "same_http_text_digests": [
+    true,
+    true,
+    false,
+    true
+  ],
+  "cache": {
+    "prefix_reused_tokens": 56,
+    "turns": [
+      {
+        "out": 32,
+        "accepted": 12,
+        "drafted": 18,
+        "rounds": 18
+      },
+      {
+        "out": 32,
+        "accepted": 10,
+        "drafted": 20,
+        "rounds": 20
+      }
+    ]
+  },
+  "gates": {
+    "fmt": "pass",
+    "compile": "pass",
+    "eunit": 786,
+    "proper": 14,
+    "ct": {
+      "passed": 186,
+      "skipped": 139
+    },
+    "lint": "pass",
+    "dialyzer": "pass",
+    "xref": "pass"
+  }
+}

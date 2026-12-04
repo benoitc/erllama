@@ -23,7 +23,7 @@ struct Weights {
   g6::Pack pack;
   g6::DevImage image;
   K1Args args{};
-  int format;
+  int format, bits;
 };
 
 struct Scratch {
@@ -161,15 +161,15 @@ __global__ void finish(K1Args a, float *out, size_t pick_stride,
     dest[i] = rnd_h(swiglu_f(gu[0][i], gu[1][i]));
 }
 
-template <int CB> void multiply(K1Args a, int rows, cudaStream_t stream) {
+template <int CB, bool K2> void multiply(K1Args a, int rows, cudaStream_t stream) {
   // The verified eight-row path uses eight FP32 partials for every output
   // channel.
   constexpr int ks = 4, wg = 2;
-  k1_tr3_fc1_ovl<true, true, 2, CB>
+  k1_tr3_fc1_ovl<true, K2, 2, CB>
       <<<rows * picks * a.B * 2 * ks, 256 * wg, (KSH / ks) * 256, stream>>>(a);
 }
 
-int load_layer(Scratch &s, int l, const char *prefix, char *err,
+int load_layer(Scratch &s, int l, int bits, const char *prefix, char *err,
                size_t errsize) try {
   if (l < 3 || l >= int(s.layers.size()) || s.layers[l] || !prefix || !*prefix)
     return ERLLAMA_K3_INVALID;
@@ -190,6 +190,7 @@ int load_layer(Scratch &s, int l, const char *prefix, char *err,
        sg = entry("sg", D::F16), v1 = entry("v1b", D::F16),
        v2 = entry("v2", D::F16);
   w->format = tab->expert_format;
+  w->bits = bits;
   check(w->format == 1 || w->format == 3, "unsupported codebook");
   for (auto e : {fc, sg, v1, v2})
     check(e->expert_format == w->format, "inconsistent codebook");
@@ -202,7 +203,7 @@ int load_layer(Scratch &s, int l, const char *prefix, char *err,
   check(blocks >= 8 && blocks <= 8 * experts && blocks % 8 == 0,
         "bad expert count");
   check(v2->shape == std::vector<int64_t>({blocks, 3, 128}) &&
-            fc->shape == std::vector<int64_t>({blocks * 2 * 65536 * 3}),
+            fc->shape == std::vector<int64_t>({blocks * 2 * 65536 * bits}),
         "bad FC1 extent");
   check(w->pack.entries().size() == 5, "unexpected pack tensors");
   check(blocks == 8 * experts, "every routed expert is required");
@@ -223,9 +224,9 @@ int load_layer(Scratch &s, int l, const char *prefix, char *err,
             "missing row contains offsets");
       continue;
     }
-    check(e < experts && tr[3] == 8 && tr[4] == 3 && tr[5] == s.rank * 8,
+    check(e < experts && tr[3] == 8 && tr[4] == bits && tr[5] == s.rank * 8,
           "wrong width or rank ownership");
-    check(tr[2] == 8 * present && tr[0] == tr[2] * 2 * 65536 * 3 && tr[1] == 0,
+    check(tr[2] == 8 * present && tr[0] == tr[2] * 2 * 65536 * bits && tr[1] == 0,
           "FC1 table offsets differ from contiguous pack");
     present++;
   }
@@ -290,7 +291,14 @@ extern "C" int erllama_k3_load_v1(void *ctx, int layer, const char *prefix,
                                   char *err, size_t size) {
   if (!ctx)
     return ERLLAMA_K3_INVALID;
-  return load_layer(*static_cast<Scratch *>(ctx), layer, prefix, err, size);
+  return load_layer(*static_cast<Scratch *>(ctx), layer, 3, prefix, err, size);
+}
+
+extern "C" int erllama_k4_load_v1(void *ctx, int layer, const char *prefix,
+                                  char *err, size_t size) {
+  if (!ctx)
+    return ERLLAMA_K3_INVALID;
+  return load_layer(*static_cast<Scratch *>(ctx), layer, 4, prefix, err, size);
 }
 
 extern "C" int erllama_k3_run_v1(void *ctx, int layer, int rows, const float *x,
@@ -320,10 +328,16 @@ extern "C" int erllama_k3_run_v1(void *ctx, int layer, int rows, const float *x,
     make_plan<<<1, experts, 0, stream>>>(ids + t * is, is, n, a.t_tab, s->plan,
                                          s->counts + layer * 3, t == 0);
     cast_rows<<<dim3(HID / 256, n), 256, 0, stream>>>(x + t * xs, xs, s->input);
-    if (w.format == 1)
-      multiply<TR3_MCG>(a, n, stream);
-    else
-      multiply<TR3_PMCGX>(a, n, stream);
+    if (w.bits == 4) {
+      if (w.format == 1)
+        multiply<TR3_MCG, false>(a, n, stream);
+      else
+        multiply<TR3_PMCGX, false>(a, n, stream);
+    } else if (w.format == 1) {
+      multiply<TR3_MCG, true>(a, n, stream);
+    } else {
+      multiply<TR3_PMCGX, true>(a, n, stream);
+    }
     finish<<<n * picks * a.B, 32, 0, stream>>>(a, out + t * os, ps, os);
   }
   return cudaGetLastError() == cudaSuccess ? ERLLAMA_K3_OK : ERLLAMA_K3_FAILED;

@@ -1,0 +1,16 @@
+{
+  "obj/erllama_nif/erllama_nif_kv.c.o": "1891b00790372dda7aabed930df0970b91ceea86485c822255bb380cc3e9057d",
+  "obj/erllama_nif/erllama_tp_nif.cpp.o": "7a6a127d45110da5d223b0ebc28d2319ffa36cc3d90dc2d4c64ab29a26f5684d",
+  "obj/ggml-base/ggml-backend-meta.cpp.o": "504fbd3aad20a6e7d33cc7f4325b6df02bb6f296e1a3c96b695e469976b0a860",
+  "obj/ggml-cpu/ggml-cpu.cpp.o": "861439fd61b0475d707a5fc5980d8ccbb0bd35cfa81a5b28ae8e965bb1b3cc6f",
+  "obj/ggml-cuda/fusion.cu.o": "236e27f5b05a49dd8a524e9dd98cbbf4bbbec0c8c23dd761805a4a819ad2d87d",
+  "obj/ggml-cuda/ggml-cuda.cu.o": "4f442a11c362fdab67dc93ff5ea6c74ab44ccf421d91202f7666a408aab964af",
+  "obj/llama/unity_3_cxx.cxx.o": "061e55c4d090bc257931447df79440c3618f7b49153533f287f152335e763033",
+  "obj/llama/llama-context.cpp.o": "2d07f072360218c100f771ae0310fa2b43914485774696d9cd226c5c7faefc16",
+  "obj/llama/llama-graph.cpp.o": "33b090c2573fe2391e27dc4ab7ec81d2568e1f951b0f930a4b718af499489727",
+  "/home/benoitc/erllama-tp/nvfp4-WQRBsc/cmake/llama.cpp/ggml/src/libggml-base.a": "4b7322377963ff101cd9c74f1225379935f3611cb18d4a59f7b82d234d758b0a",
+  "/home/benoitc/erllama-tp/nvfp4-WQRBsc/cmake/llama.cpp/ggml/src/libggml-cpu.a": "756b192904771dacb76f69cd6c377b7a72de8e0e52ee4326f5dcff637ce20dca",
+  "/home/benoitc/erllama-tp/nvfp4-WQRBsc/cmake/llama.cpp/ggml/src/ggml-cuda/libggml-cuda.a": "4a074cab4ae6186489f4acb05cba24d1096cf870a442d73bdfd746e585cbd35a",
+  "/home/benoitc/erllama-tp/nvfp4-WQRBsc/cmake/llama.cpp/src/libllama.a": "cb540b66c6434d74fb3d06e25c5b6061f8e6eed078a36cd4a3f419ba7bfb63ad",
+  "erllama_nif.so": "9300b0950c1decda854862500d2229c3dfe27f162adaf527ad85bb80bbcbeb7a"
+}
