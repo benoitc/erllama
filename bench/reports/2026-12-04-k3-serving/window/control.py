@@ -12,6 +12,9 @@ WIDTH = int(os.environ.get("ERLLAMA_EXLR8_WIDTH", "3"))
 if WIDTH not in (3, 4):
     raise ValueError(f"unsupported EXLR8 width {WIDTH}")
 ROOT = Path.home() / f"erllama-tp/k{WIDTH}-serving-20261204"
+NATIVE = os.environ.get("K3_NATIVE", "native")
+if NATIVE not in ("native", "native-sha2"):
+    raise ValueError(f"unsupported plugin directory {NATIVE}")
 PACKS = ROOT / "packs"
 LAYERS = {"pilot": (18, 43), "full": tuple(range(3, 45))}
 HEX = re.compile("[0-9a-f]{64}")
@@ -109,12 +112,13 @@ def check_dispatch(arm, phase, out):
             len(docs) == 56 and sum(doc["decoded"] for doc in docs) == records[0][1],
             "native K3 covered fewer rows than the frozen scorer decoded",
         )
-    if phase in ("smoke", "timed"):
+    if phase == "smoke" or phase.startswith("timed"):
         files = (
             [out / "http-smoke.json"]
             if phase == "smoke"
-            else [out / f"{i}.json" for i in range(4)]
+            else sorted(out.glob("[0-9]*.json")) + list(out.glob("first.json"))
         )
+        require(files, "no HTTP records")
         counts = [json.loads(f.read_bytes())["rank_reductions"] for f in files]
         require(
             all(a == b and a > 0 and a % 90 == 0 for a, b in counts),
@@ -259,7 +263,7 @@ def main():
         d = Path(args[1])
         identity = collect_id(arm, r)
         print(
-            f"ERLLAMA_EXLR8_WIDTH={WIDTH} ERLLAMA_K3_ROOT={PACKS} ERLLAMA_K3_PLUGIN={ROOT}/native/liberllama_k3.so ERLLAMA_K3_RANK={r} ERLLAMA_K3_LAYERS={'all' if arm == 'full' else '18,43'} ERLLAMA_K3_ID={identity} ERLLAMA_K3_STATS={d}/rank{r}.csv"
+            f"ERLLAMA_EXLR8_WIDTH={WIDTH} ERLLAMA_K3_ROOT={PACKS} ERLLAMA_K3_PLUGIN={ROOT}/{NATIVE}/liberllama_k3.so ERLLAMA_K3_RANK={r} ERLLAMA_K3_LAYERS={'all' if arm == 'full' else '18,43'} ERLLAMA_K3_ID={identity} ERLLAMA_K3_STATS={d}/rank{r}.csv"
         )
     elif cmd == "readiness":
         print(collect_id(arm, int(args[0]), True))

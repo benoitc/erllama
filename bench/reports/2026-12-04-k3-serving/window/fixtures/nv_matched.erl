@@ -17,8 +17,26 @@ run() ->
         Id = binary_to_list(maps:get(id,Group)),
         Dir = os:getenv("ADMISSION_DIR"),
         Client = os:getenv("TRIAL_CLIENT"),
-        Command = "python3 -I " ++ Client ++ " " ++ Url ++ " " ++ Id ++
-                  " 4 reasoning_effort '{\"speculative\":{\"type\":\"mtp\",\"n_max\":1}}'",
+        Guesses = integer_to_list(list_to_integer(os:getenv("TRIAL_GUESSES", "1"))),
+        Repeats = list_to_integer(os:getenv("TRIAL_REPEATS", "5")),
+        true = Repeats >= 1,
+        Base = "python3 -I " ++ Client ++ " " ++ Url ++ " " ++ Id,
+        Spec = "{\"speculative\":{\"type\":\"mtp\",\"n_max\":" ++ Guesses ++ "}",
+        Command = Base ++ " 4 reasoning_effort '" ++ Spec ++ "}'",
+        %% The first request on a fresh group pays the one-time costs (expert
+        %% pack load, graph capture). Time it alone so no measured leg carries it.
+        F0 = peer:call(S,?MODULE,reductions,[Ranks]),
+        T0 = erlang:monotonic_time(millisecond),
+        FirstRaw = peer:call(S,os,cmd,[Base ++ " probe reasoning_effort '" ++ Spec ++ ",\"max_tokens\":16}'"],1800000),
+        FirstMs = erlang:monotonic_time(millisecond) - T0,
+        First = json:decode(list_to_binary(FirstRaw)),
+        #{<<"status">> := 200, <<"completion_tokens">> := 16} = First,
+        F1 = peer:call(S,?MODULE,reductions,[Ranks]),
+        FirstDelta = [Y-X || {X,Y} <- lists:zip(F0,F1)],
+        [FirstSame,FirstSame] = FirstDelta,
+        true = FirstSame>0,
+        ok=file:write_file(filename:join(Dir,"first.json"),
+           json:encode(#{wall_ms=>FirstMs,http=>First,rank_reductions=>FirstDelta,pin=>Pin})),
         lists:foreach(fun(I) ->
             M0 = Suite:mtp_stats(S,Rank0),
             R0 = peer:call(S,?MODULE,reductions,[Ranks]),
@@ -41,7 +59,7 @@ run() ->
             true = Same>0,
             ok=file:write_file(filename:join(Dir,integer_to_list(I)++".json"),
                json:encode(#{http=>L,native=>Native,rank_reductions=>Delta,pin=>Pin}))
-        end, lists:seq(0,3))
+        end, lists:seq(0,Repeats))
     end).
 reductions(Ranks) ->
     [begin {ok,#{reductions:=N}}=erllama_tp_rank:stats(R), N end || R<-Ranks].

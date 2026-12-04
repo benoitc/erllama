@@ -17,6 +17,14 @@ export ERLLAMA_TP_BENCH_OUT="$out" ERLLAMA_TP_BATCH_SPEED=0 ADMISSION_DIR="$out"
 export K3_INPUTS="$harness/inputs.json" K3_REFERENCE="$harness/reference.json"
 export TRIAL_QUALITY_SET="$old/final-dec03/quality_set.json" TRIAL_SCORE_ROWS="$old/final-dec03/score_rows"
 export SMOKE_PIN=111f42974868 NV_HEAD="$ERLLAMA_TP_GLM_MTP" SMOKE_OUT="$out"
+export TRIAL_REPEATS=${TRIAL_REPEATS:-5} TRIAL_GUESSES=1
+[[ $TRIAL_REPEATS =~ ^[1-9][0-9]?$ ]]
+case $phase in
+  timed-two) export TRIAL_GUESSES=2;;
+  # Schedulers of every peer spin instead of sleeping between rounds. The value
+  # is one word for the peer launcher; tabs separate the emulator flags.
+  timed-busy) ERLLAMA_TP_NCCL_ENV+=$' ERL_AFLAGS=\'+sbwt\tvery_long\t+sbwtdcpu\tvery_long\t+sbwtdio\tvery_long\'';;
+esac
 # Configure only rank peers; the HTTP controller opens the original GGUF vocabulary locally.
 for r in 0 1; do
    rankenv=$(python3 -I "$root/control.py" env "$arm" "$r" "$out")
@@ -30,7 +38,7 @@ case $phase in
   cache) expr='ok=nv_smoke:run()';;
   fixed) expr='ok=k3_probe:rows(os:getenv("K3_REFERENCE"),filename:join(os:getenv("ADMISSION_DIR"),"fixed.json"))';;
   correctness) expr='R=ct:run_test([{dir,os:getenv("K3_BEAMS")},{suite,erllama_tp_mtp_SUITE},{testcase,[mtp_batch,mtp_scheduler,rollback_state_matches]},{auto_compile,false},{logdir,filename:join(os:getenv("ADMISSION_DIR"),"ct")}]),io:format("~p~n",[R]),{3,0,{0,0}}=R';;
-  timed) [[ $arm != pilot ]]; expr='ok=nv_matched:run()';;
+  timed|timed-busy|timed-two) [[ $arm != pilot ]]; expr='ok=nv_matched:run()';;
   quality) [[ $arm != pilot ]]; expr='ok=nv_quality:run()';;
   *) exit 2;;
 esac

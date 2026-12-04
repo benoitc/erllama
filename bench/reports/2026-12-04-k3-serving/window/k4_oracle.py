@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -14,10 +15,14 @@ def digest(path):
 
 def main(mode, rank):
     root = Path.home() / "erllama-tp/k4-serving-20261204"
+    native = os.environ.get("K3_NATIVE", "native")
+    if native not in ("native", "native-sha2"):
+        raise ValueError(f"unsupported plugin directory {native}")
     fixtures = root / "native/fixtures"
-    expected = json.loads(Path(__file__).with_name("k4-expected.json").read_bytes())[
-        rank
-    ]
+    name = "k4-expected.json" if native == "native" else "k4-expected-sha2.json"
+    expected = json.loads(Path(__file__).with_name(name).read_bytes())[rank]
+    if not all(p.startswith(("runtime/", native + "/")) for p in expected["artifacts"]):
+        raise ValueError("expected digests name another plugin directory")
     if (
         expected["rank"] != rank
         or (root / "packs/pilot.identity").read_text().strip() != expected["identity"]
@@ -35,7 +40,7 @@ def main(mode, rank):
         raise ValueError(mode)
     for layer, call in [(18, 141), (43, 166)]:
         cmd = [
-            root / "native/k3_oracle",
+            root / native / "k3_oracle",
             str(rank),
             str(layer),
             root / f"packs/l{layer:03d}/k4/rank{rank}",

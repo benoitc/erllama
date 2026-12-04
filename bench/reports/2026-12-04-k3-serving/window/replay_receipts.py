@@ -38,8 +38,10 @@ copy_members(
     out,
 )
 if os.environ.get("ERLLAMA_EXLR8_WIDTH", "3") == "4":
-    expected = json.loads(Path("k4-expected.json").read_bytes())[0]
-    build = {"plugin_sha256": expected["artifacts"]["native/liberllama_k3.so"]}
+    native = os.environ.get("K3_NATIVE", "native")
+    name = "k4-expected.json" if native == "native" else "k4-expected-sha2.json"
+    expected = json.loads(Path(name).read_bytes())[0]
+    build = {"plugin_sha256": expected["artifacts"][native + "/liberllama_k3.so"]}
     plugin = None  # The linked K4 process receipts are produced inside this window.
 else:
     copy_members(

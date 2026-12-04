@@ -1,0 +1,36 @@
+[
+  {
+    "rank": 0,
+    "artifacts": {
+      "runtime/_build/test/lib/erllama/priv/erllama_nif.so": "9300b0950c1decda854862500d2229c3dfe27f162adaf527ad85bb80bbcbeb7a",
+      "native-sha2/liberllama_k3.so": "0a71c44d1a588dd0d3992a9ffc1d8352cdebfc453d3b11e4a32970a3e612b23b",
+      "native-sha2/k3_oracle": "46e9973851778e6347187a1af462e9248d7627b8e40a5500d3f6973320e8d853"
+    },
+    "fixture": {
+      "input-0141.f32le": "18541bb8a0709009c862c2454fa60028d55c7bfb2e99eac32d4d6d2650e1202e",
+      "input-0141.routes.i32le": "64cefbaa61fbd082e04caade71030fa824772c32bb96f3bd328c4319f651a5d1",
+      "call-141.ref": "ef355e8530212fce1b452b7afaa6baa4d5a41080ba78067593e8b0447da6bfc2",
+      "input-0166.f32le": "b5d4bbcfd7265172f7da2740caf0cdbaff327f674832c4e1e346fba9d7ed3d65",
+      "input-0166.routes.i32le": "8fca549d4979b9b71fa7b123fb4b343cc600973a8fb9bfed96eb2f619a6ba938",
+      "call-166.ref": "317c73406c596958b1fefa250cbfc1abbdf29cefc34f8af9c13cae06af4d8b70"
+    },
+    "identity": "dd2be0785f2851d2f9d19227c8e8f425f6b9598775900176e6d23ad8f7f7d791"
+  },
+  {
+    "rank": 1,
+    "artifacts": {
+      "runtime/_build/test/lib/erllama/priv/erllama_nif.so": "9300b0950c1decda854862500d2229c3dfe27f162adaf527ad85bb80bbcbeb7a",
+      "native-sha2/liberllama_k3.so": "0a71c44d1a588dd0d3992a9ffc1d8352cdebfc453d3b11e4a32970a3e612b23b",
+      "native-sha2/k3_oracle": "46e9973851778e6347187a1af462e9248d7627b8e40a5500d3f6973320e8d853"
+    },
+    "fixture": {
+      "input-0141.f32le": "18541bb8a0709009c862c2454fa60028d55c7bfb2e99eac32d4d6d2650e1202e",
+      "input-0141.routes.i32le": "64cefbaa61fbd082e04caade71030fa824772c32bb96f3bd328c4319f651a5d1",
+      "call-141.ref": "6c9ceb1f55bbfccb9f88e683e90796087ecff3954330c925d69d0d8fba0ce48e",
+      "input-0166.f32le": "b5d4bbcfd7265172f7da2740caf0cdbaff327f674832c4e1e346fba9d7ed3d65",
+      "input-0166.routes.i32le": "8fca549d4979b9b71fa7b123fb4b343cc600973a8fb9bfed96eb2f619a6ba938",
+      "call-166.ref": "ba92183785db10c98de2e79d1ce57c18049e32266378588dd5478efc004d84d4"
+    },
+    "identity": "dd2be0785f2851d2f9d19227c8e8f425f6b9598775900176e6d23ad8f7f7d791"
+  }
+]

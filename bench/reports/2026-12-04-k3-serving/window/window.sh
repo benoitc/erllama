@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 id=$1; scope=$2
-[[ $id =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,40}$ && ( $scope == full || $scope == pilot ) ]]
-width=${ERLLAMA_EXLR8_WIDTH:-3}; [[ $width == 3 || ($width == 4 && $scope == pilot) ]]
-export ERLLAMA_EXLR8_WIDTH=$width
+[[ $id =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,40}$ && ( $scope == full || $scope == pilot || $scope == speed ) ]]
+width=${ERLLAMA_EXLR8_WIDTH:-3}; [[ $width == 3 || $width == 4 ]]
+native=${K3_NATIVE:-native}; [[ $native == native || ($native == native-sha2 && $width == 4) ]]
+extra_arms=${K3_EXTRA_ARMS:-}; [[ $extra_arms =~ ^((timed-busy|timed-two)( |$))*$ ]]
+export ERLLAMA_EXLR8_WIDTH=$width K3_NATIVE=$native
 base=erllama-tp/k${width}-serving-20261204; stage="$base/windows/$id"; follower=gx10-e25e.local
 [[ $PWD == "$HOME/$stage" ]]; h="$HOME/erllama-tp/ab-v110-20261130/harness"; recipe="$HOME/GLM-5.3-Flash-DGX-Sparks-1104"
 on_host(){
@@ -17,21 +19,21 @@ endpoint=http://10.0.11.22:8020
 if [[ $width == 3 ]]; then python3 -I control.py offline offline; fi
 # Require the offline checks to belong to the plugin actually used in this window.
 for host in gx10-fa8e.local "$follower"; do
-   on_host "$host" "cd $stage && sha256sum --quiet -c controller.sha256 && test -s ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so && sha256sum ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so ~/$base/native/liberllama_k3.so && ldd ~/$base/native/liberllama_k3.so | tee /dev/stderr | (! grep 'not found')" > "$out/build-$host.txt"
+   on_host "$host" "cd $stage && sha256sum --quiet -c controller.sha256 && test -s ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so && sha256sum ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so ~/$base/$native/liberllama_k3.so && ldd ~/$base/$native/liberllama_k3.so | tee /dev/stderr | (! grep 'not found')" > "$out/build-$host.txt"
 done
 cmp "$out/build-gx10-fa8e.local.txt" "$out/build-$follower.txt"
 read -r plugin _ < offline/plugin.sha256
 [[ $plugin =~ ^[a-f0-9]{64}$ && $plugin == "$(tail -1 "$out/build-gx10-fa8e.local.txt" | cut -d ' ' -f1)" ]]
-for arm in pilot $( [[ $scope == full ]] && echo full || true ); do
+for arm in pilot $( [[ $scope != pilot ]] && echo full || true ); do
   taskset -c 0-3 python3 -I control.py readiness "$arm" 0 > "$out/$arm-r0.id"
-  ssh "$follower" "cd $stage && ERLLAMA_EXLR8_WIDTH=$width taskset -c 0-3 python3 -I control.py readiness $arm 1" > "$out/$arm-r1.id"
+  ssh "$follower" "cd $stage && ERLLAMA_EXLR8_WIDTH=$width K3_NATIVE=$native taskset -c 0-3 python3 -I control.py readiness $arm 1" > "$out/$arm-r1.id"
   cmp "$out/$arm-r"{0,1}.id
 done
 sha256sum "$HOME/erllama-tp/nvfp4-WQRBsc/final-dec03/quality_set.json" | grep -q '^6fa7e227d33c555782ba222a89f061d4299d9a95126ce7316096bca0d75678e0 '
 sha256sum bench_client.py | grep -q '^749d679fab050d28e19954a6e202df33cb8260f9d1af2e9485d351e6421e8b38 '
 if [[ $width == 4 ]]; then
   python3 -I k4_oracle.py verify 0
-  ssh "$follower" "cd $stage && python3 -I k4_oracle.py verify 1"
+  ssh "$follower" "cd $stage && K3_NATIVE=$native python3 -I k4_oracle.py verify 1"
 fi
 for host in gx10-fa8e.local "$follower"; do on_host "$host" 'test -z "$(pgrep -x beam.smp || true)"'; done
 docker inspect --format '{{json .Config.Cmd}}' glm53-spark > "$out/deployed.json"; python3 -I "$h/deployment.py" deployed "$out/deployed.json"
@@ -78,7 +80,7 @@ if [[ $width == 4 ]]; then
   date -u "+%FT%TZ pilot linked-oracles" >> "$out/phases"
   taskset -c 0-3 python3 -I k4_oracle.py run 0 > offline/plugin-r0.csv &
   p0=$!
-  ssh "$follower" "cd $stage && taskset -c 0-3 python3 -I k4_oracle.py run 1" > offline/plugin-r1.csv &
+  ssh "$follower" "cd $stage && K3_NATIVE=$native taskset -c 0-3 python3 -I k4_oracle.py run 1" > offline/plugin-r1.csv &
   p1=$!
   rc=0; wait "$p0" || rc=1; wait "$p1" || rc=1; (( rc==0 )) || exit 1
   (cd offline && sha256sum plugin-r{0,1}.csv >> SHA256SUMS)
@@ -88,11 +90,28 @@ fi
 run(){
   local arm=$1 phase=$2 name=${3:-$2} rel="$stage/result/$1/${3:-$2}"; local target="$HOME/$rel" rc=0 readrc=0
   mkdir -p "$target"; ssh "$follower" "mkdir -p $rel"; date -u "+%FT%TZ $arm $name" >> "$out/phases"
+  # Host memory state before each load: fragmentation lowers usable bandwidth.
+  for host in gx10-fa8e.local "$follower"; do
+    on_host "$host" "grep -E '^(MemAvailable|MemFree|Cached|AnonHugePages):' /proc/meminfo; cat /sys/kernel/mm/transparent_hugepage/enabled; uptime" > "$target/host-$host.txt" || true
+  done
   bash "$root/phase.sh" "$arm" "$phase" "$target" "$candidate" > "$target/controller.log" 2>&1 || rc=$?
   if [[ $arm != stock ]]; then ssh "$follower" "cat $rel/rank1.csv" > "$target/rank1.csv" || readrc=$?; fi
   echo "$rc" > "$target/exit"; (( rc==0 && readrc==0 )) || return 1
   python3 -I "$root/control.py" dispatch "$arm" "$phase" "$target" > "$target/dispatch.json"
 }
+if [[ $scope == speed ]]; then
+  # Throughput first: the gates here prove the candidate ran every forward
+  # (shapes, dispatch counters, reductions). The state and quality gates of the
+  # full scope are still required before a format is adopted.
+  run stock shapes; run full shapes; run full smoke
+  run stock timed; run full timed
+  legs=(stock/timed full/timed)
+  for extra in $extra_arms; do
+    if run full "$extra"; then legs+=("full/$extra"); else echo "optional arm $extra failed"; fi
+  done
+  python3 -I checks.py http "$out" "${legs[@]}" > "$out/matched-http.json"
+  exit 0
+fi
 run stock smoke; run pilot shapes; run pilot smoke;
 python3 -I - "$out" <<'PYKEY'
 import json, sys

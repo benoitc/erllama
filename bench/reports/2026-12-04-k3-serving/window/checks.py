@@ -12,7 +12,11 @@ def load(p):
 
 def http(d):
     repeats = []
-    for i in range(4):
+    legs = sorted(int(p.stem) for p in d.glob("[0-9]*.json"))
+    if legs != list(range(len(legs))) or len(legs) < 2:
+        raise ValueError(f"expected a warm-up and at least one timed leg: {d} {legs}")
+    first = load(d / "first.json") if (d / "first.json").exists() else None
+    for i in legs:
         row = load(d / f"{i}.json")
         h = row["http"]
         n = row["native"]
@@ -43,7 +47,10 @@ def http(d):
             )
     return dict(
         repeats=repeats,
+        first_request_ms=first and first["wall_ms"],
         mean_tps=st.mean(r["tps"] for r in repeats),
+        median_tps=st.median(r["tps"] for r in repeats),
+        range_tps=[min(r["tps"] for r in repeats), max(r["tps"] for r in repeats)],
         median_ttft_ms=st.median(v for r in repeats for v in r["ttft_ms"]),
         mean_verify_ms=st.mean(r["verify_ms"] for r in repeats),
     )
@@ -98,8 +105,8 @@ if __name__ == "__main__":
         print(
             json.dumps(
                 {
-                    arm: http(Path(sys.argv[2]) / arm / "timed")
-                    for arm in ["stock", "full"]
+                    leg: http(Path(sys.argv[2]) / leg)
+                    for leg in (sys.argv[3:] or ["stock/timed", "full/timed"])
                 },
                 indent=2,
             )

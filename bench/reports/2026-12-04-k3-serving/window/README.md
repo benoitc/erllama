@@ -10,6 +10,16 @@ The controller extracts the original Q4_K replay and the plugin oracle receipts 
 
 `bash launch.sh run <new-id> pilot|full` is the separately authorized reservation. `full` requires full layer receipts and full same-window control. It performs the pilot checks first. Staging alone never launches this command.
 
+## Speed scope
+
+`bash launch.sh run <new-id> speed` answers the throughput question first. After the linked oracles it runs the shape and smoke gates, then the timed Q4_K control and the timed full arm. Each timed arm sends one short request alone and records its wall time in `first.json`, then one warm-up leg and `TRIAL_REPEATS` measured legs (default 5) on the same loaded model. The first request carries the one-time pack load, so no measured leg does.
+
+- `K3_NATIVE=native-sha2` selects the plugin built with hardware SHA-256. Its digests come from `k4-expected-sha2.json`.
+- `K3_EXTRA_ARMS="timed-busy timed-two"` adds optional full arms after the two decisive ones: scheduler busy-wait on every peer, and two MTP guesses. A failed optional arm is logged and skipped.
+- Each phase records memory availability and uptime of both hosts before it loads.
+
+The speed scope proves the candidate ran every forward (dispatch counters against rank reductions). It skips the fixed-history, correctness, cache and quality phases. Run the `full` scope before adopting a format.
+
 ## Measurements
 
 - Exact HTTP, state and shape prerequisites run before the timed arm. A four-user, 16-token streaming smoke must draft, accept, return visible text and report equal layer reductions. In another context, explicit decodes of 1, 4 and 8 rows must have finite logits, 90 layer reductions apiece, and exactly three GPU executions and thirteen rows on every enabled layer and rank. End-of-context device counters include graph replays. The candidate must cover every counted forward in the HTTP workload. A pilot result can only demonstrate the selected two layers.

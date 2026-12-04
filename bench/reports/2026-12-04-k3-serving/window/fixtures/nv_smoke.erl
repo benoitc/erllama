@@ -64,7 +64,7 @@ turn(S,Rank0,Id,Url,Msgs,Count,Name)->
     Body=json:encode(#{model=>Id,messages=>Msgs,reasoning_effort=><<"none">>,max_tokens=>Count,
                        speculative=>#{type=>mtp,n_max=>1}}),
     {ok,{{_,Status,_},_,Raw}}=peer:call(S,httpc,request,
-        [post,{Url,[],"application/json",Body},[{timeout,180000}],[{body_format,binary}]],200000),
+        [post,{Url,[],"application/json",Body},[{timeout,900000}],[{body_format,binary}]],960000),
     R=json:decode(Raw),A=native_stats(S,Rank0),
     Delta=maps:map(fun(K,V)->V-maps:get(K,B,0) end,A),
     ok=save(Name,#{status=>Status,response=>R,native_delta=>Delta}),
