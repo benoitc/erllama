@@ -1,0 +1,181 @@
+{
+  "revision": "76c0b5173166d2795dd48860f45d8224817f894c",
+  "pieces": {
+    "l4-e8-gate.mcg": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.gate_proj.mcg",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        2860,
+        2864
+      ],
+      "bytes": 4,
+      "sha256": "ade4fb124dda0f3537386cdd4a3cdcea3a223d386e506a4be89394bb33ee13fe"
+    },
+    "l4-e8-gate.suh": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.gate_proj.suh",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        308695600,
+        308703792
+      ],
+      "bytes": 8192,
+      "sha256": "e01f6292ec4355f34790a654651e4170d5159de4cae73c12fbe17bfb9e78d8ac"
+    },
+    "l4-e8-gate.svh": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.gate_proj.svh",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        308703792,
+        308707888
+      ],
+      "bytes": 512,
+      "sha256": "af16429d99accf565552d3c593d5eb5b019eb028c35eaff4874827660fa30993"
+    },
+    "l4-e8-gate.trellis": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.gate_proj.trellis",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        1873969712,
+        1878164016
+      ],
+      "bytes": 524288,
+      "sha256": "0cdd8bc0c26508cccf16e4d336798c61a8c1a3788c32d0e92d3387740e66609f"
+    },
+    "l4-e8-up.mcg": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.up_proj.mcg",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        2864,
+        2868
+      ],
+      "bytes": 4,
+      "sha256": "ade4fb124dda0f3537386cdd4a3cdcea3a223d386e506a4be89394bb33ee13fe"
+    },
+    "l4-e8-up.suh": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.up_proj.suh",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        308707888,
+        308716080
+      ],
+      "bytes": 8192,
+      "sha256": "e01f6292ec4355f34790a654651e4170d5159de4cae73c12fbe17bfb9e78d8ac"
+    },
+    "l4-e8-up.svh": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.up_proj.svh",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        308716080,
+        308720176
+      ],
+      "bytes": 512,
+      "sha256": "722563639b25551fdd9524d2528fae17b4eb13e27da2550fb7e89ea695174cd7"
+    },
+    "l4-e8-up.trellis": {
+      "tensor": "model.language_model.layers.4.mlp.experts.8.up_proj.trellis",
+      "shard": "model-00005-of-00083.safetensors",
+      "shard_recorded_etag": "f4b9d0971162b0a210fa2b457fb03814466c4b0dcbaad9af819362026eb26357",
+      "tensor_offsets": [
+        1878164016,
+        1882358320
+      ],
+      "bytes": 524288,
+      "sha256": "3a81a54e0466f165bae66026369cdb4ff3e04c0d2ae59262708bfb2a4de7a15d"
+    },
+    "l43-e2-gate.mcg": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.gate_proj.mcg",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        35068,
+        35072
+      ],
+      "bytes": 4,
+      "sha256": "ade4fb124dda0f3537386cdd4a3cdcea3a223d386e506a4be89394bb33ee13fe"
+    },
+    "l43-e2-gate.suh": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.gate_proj.suh",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        331841048,
+        331849240
+      ],
+      "bytes": 8192,
+      "sha256": "c6e6f6ce0fa039002b3c2a51027959638dd8dd7d5befab4da335d4af51299849"
+    },
+    "l43-e2-gate.svh": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.gate_proj.svh",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        331849240,
+        331853336
+      ],
+      "bytes": 512,
+      "sha256": "66e76dfe01d7a386735b237833aafec3ab3bde5f62987ade2144aaf551a226b7"
+    },
+    "l43-e2-gate.trellis": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.gate_proj.trellis",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        1043910168,
+        1048104472
+      ],
+      "bytes": 524288,
+      "sha256": "50b26217e04221f5655bcedc048e8718429b8d4254136864861f193f504ca5ac"
+    },
+    "l43-e2-up.mcg": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.up_proj.mcg",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        35072,
+        35076
+      ],
+      "bytes": 4,
+      "sha256": "ade4fb124dda0f3537386cdd4a3cdcea3a223d386e506a4be89394bb33ee13fe"
+    },
+    "l43-e2-up.suh": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.up_proj.suh",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        331853336,
+        331861528
+      ],
+      "bytes": 8192,
+      "sha256": "c6e6f6ce0fa039002b3c2a51027959638dd8dd7d5befab4da335d4af51299849"
+    },
+    "l43-e2-up.svh": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.up_proj.svh",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        331861528,
+        331865624
+      ],
+      "bytes": 512,
+      "sha256": "524dbbcecdeaccaaefe3c81f16652ce1ed8cda2977f592c912ef6e3b82134103"
+    },
+    "l43-e2-up.trellis": {
+      "tensor": "model.language_model.layers.43.mlp.experts.2.up_proj.trellis",
+      "shard": "model-00077-of-00083.safetensors",
+      "shard_recorded_etag": "6039c7fc0629529f8c590a7694a0b21c41bf564232516c0febb326736681b5b8",
+      "tensor_offsets": [
+        1048104472,
+        1052298776
+      ],
+      "bytes": 524288,
+      "sha256": "4d3204311ec03708317b102818c01b3d3bac424a9bc0ee43e33da96137ff48eb"
+    }
+  }
+}
