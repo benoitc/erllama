@@ -1,0 +1,61 @@
+{
+  "commit": "fb339df8a60326fbbb339171a3b39dc105163fa1",
+  "vendor": "v1.1.0",
+  "nif_sha256": "d5daa554d7cb7da11fd1c01a3a46f827d6925ba80168bee6aa7b11fe70211b6b",
+  "source_inputs_sha256": "71345d35aef200e44645c72e6a5cdf04ed278281a60a0baaf17e52f3bbe359ae",
+  "hosts": [
+    "gx10-fa8e",
+    "gx10-e25e"
+  ],
+  "transport": "NCCL over RoCE",
+  "cpu_affinity": "0-3",
+  "beam_schedulers": 2,
+  "tests": [
+    {
+      "suite": "erllama_tp_failure_SUITE",
+      "case": "recover_full_context",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "suite": "erllama_tp_mtp_SUITE",
+      "case": "refused_trim_keeps_group",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "protocols": {
+    "tinyllama": {
+      "n_ctx": 256,
+      "n_batch": 128,
+      "consecutive_full_context_requests": 2,
+      "expected_reason": [
+        "decode_failed",
+        1
+      ]
+    },
+    "glm": {
+      "quant": "UD-IQ2_XXS",
+      "draft_head": "Q8_0",
+      "n_rs_seq": 0,
+      "trim_from_position": 1,
+      "expected_reason": "unpack_failed"
+    }
+  },
+  "window": {
+    "started_utc": "2026-12-04T15:48:47Z",
+    "restored_utc": "2026-12-04T15:51:57Z",
+    "service_response": "Mars",
+    "restored_drafter": "DFlash2",
+    "restored_streams": 4,
+    "restored_prompt_cache_gib": 12,
+    "remaining_benchmark_ranks": 0
+  },
+  "archive": {
+    "host_relative_path": "~/erllama-tp/results/2026-12-04-tp-recovery-fb339df-a/results.tgz",
+    "sha256": "07fb6ca39f1f2d757e0aa157c24708b41b51e8f36af387c253aaedfc069b767a",
+    "manifest_entries": 84
+  }
+}
