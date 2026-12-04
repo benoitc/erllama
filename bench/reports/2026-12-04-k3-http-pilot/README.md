@@ -11,6 +11,8 @@ On two GB10s, the normal server generated four concurrent replies with K3 routed
 
 Both cache turns reported identical speculative counts at the HTTP and native interfaces. A successful group unpack requires the local restore and a successful acknowledgement from the follower. The stock and pilot cache keys shared the model fingerprint and used distinct context hashes. The linked binary, pack identities and prior replay fingerprints are in the [graph replay report](../2026-12-04-k3-serving/).
 
+The first four-request HTTP leg took **17.34 s on K3** and **3.27 s on the same-window Q4_K control**. Each arm ran once from a fresh group. This measures cold request cost including any first-use setup. A warmed run is needed to separate that cost from decode time.
+
 The timed four-user protocol uses all 42 routed layers and 250 generated tokens per user. This short pilot establishes integration only. The standing measured four-user throughput is 48.44 tokens/s for Q4_K and 42.23 for NVFP4 in the same window. TensorFold MTP measured 60.81 tokens/s in an earlier window. The separate K4 and K3 eight-row replay results already use identical captured inputs. K4 is the four-bit expert-width comparison. [Matched serving report](https://github.com/benoitc/erllama/blob/64506e4b6710ca02a3ac6816c67f0b29f5361934/bench/reports/2026-12-03-glm-nvfp4/README.md) · [Expert replay measurements](../2026-12-03-expert-formats/)
 
 ## Restoration and evidence
