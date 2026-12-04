@@ -39,3 +39,5 @@ overall (workloads weighted equally): mean diff +0.0156 nats
 
 FAIL: chat's upper bound (+0.0901) exceeds +0.02 and the overall
 estimate (+0.0156) exceeds +0.01. The original GGUF stays the default.
+
+The separate downstream pilot uses model-generated answers for 16 fixed tasks. Its proposed tolerances require a release-owner freeze. [Downstream task protocol](tasks/README.md)

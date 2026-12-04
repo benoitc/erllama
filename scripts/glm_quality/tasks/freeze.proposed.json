@@ -1,0 +1,17 @@
+{
+  "status": "proposed",
+  "approved_by": null,
+  "manifest_sha256": "475fca30ee59389d777ade367fb093d20112ec49e1c2bde936a1731fec0b0375",
+  "min_control_correct": {
+    "chat": 3,
+    "code": 3,
+    "multilingual": 3,
+    "long": 3
+  },
+  "max_new_failures": {
+    "chat": 0,
+    "code": 0,
+    "multilingual": 0,
+    "long": 0
+  }
+}

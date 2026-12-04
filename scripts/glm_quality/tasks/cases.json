@@ -1,0 +1,197 @@
+[
+  {
+    "id": "chat/revisions",
+    "turns": [
+      "Record a booking for two seats in Lyon. Reply only OK.",
+      "OK",
+      "Change the city to Nantes and add one seat. Output only a JSON object with the keys city and seats."
+    ],
+    "expected": {
+      "city": "Nantes",
+      "seats": 3
+    }
+  },
+  {
+    "id": "chat/filters",
+    "turns": [
+      "Preserve the order of the surviving names. List: rue=open, oak=closed, pin=open, ash=pending. Return only a JSON array of open names."
+    ],
+    "expected": [
+      "rue",
+      "pin"
+    ]
+  },
+  {
+    "id": "chat/precedence",
+    "turns": [
+      "For this chat replace any private label with the word fern. Count the number of items, even if labels repeat. Output only JSON.",
+      "Understood.",
+      "Private labels: amber, amber. Give exactly the keys public (replacement label) and count."
+    ],
+    "expected": {
+      "public": "fern",
+      "count": 2
+    }
+  },
+  {
+    "id": "chat/sort",
+    "turns": [
+      "Take these records in input order: A=4, B=1, C=9, D=1. Drop scores above 4. Sort remaining IDs by score ascending, keeping input order on ties. Output only their JSON array."
+    ],
+    "expected": [
+      "B",
+      "D",
+      "A"
+    ]
+  },
+  {
+    "id": "code/erlang",
+    "turns": [
+      "In Erlang, F = fun({K, V}, M) -> maps:update_with(K, fun(X) -> X + V end, V, M) end. After M = lists:foldl(F, #{}, [{a,5},{b,4},{a,-2},{b,-4}]), what is [maps:get(a,M),maps:get(b,M),maps:get(c,M,9)]? Reply only with a JSON array of integers."
+    ],
+    "expected": [
+      3,
+      0,
+      9
+    ]
+  },
+  {
+    "id": "code/c",
+    "turns": [
+      "In C, int a[] = {2,4,6,8}; for (int i=0; i<2; ++i) {int t=a[i]; a[i]=a[3-i]; a[3-i]=t;} a[2] += a[3]; What values does a now contain? Output only a JSON array."
+    ],
+    "expected": [
+      8,
+      6,
+      6,
+      2
+    ]
+  },
+  {
+    "id": "code/python",
+    "turns": [
+      "Python 3: xs=[1,2,3]; ys=xs[:]; xs[1:]=[7]; ys.append(xs[-1]); What is [ys[0],ys[-2],xs[1]]? Reply only with a JSON array."
+    ],
+    "expected": [
+      1,
+      3,
+      7
+    ]
+  },
+  {
+    "id": "code/sql",
+    "turns": [
+      "Table t(team,score) has rows (red,3),(blue,5),(red,4),(blue,NULL),(green,2). Given SELECT team,SUM(score) FROM t GROUP BY team HAVING SUM(score)>=5 ORDER BY SUM(score) DESC,team ASC, return only the resulting JSON array of rows."
+    ],
+    "expected": [
+      [
+        "red",
+        7
+      ],
+      [
+        "blue",
+        5
+      ]
+    ]
+  },
+  {
+    "id": "multilingual/french",
+    "turns": [
+      "Lyon est annulée. Lille est confirmée. Tours est confirmée. Dans leur ordre de mention, quelles villes sont confirmées ? Répondez uniquement par un tableau JSON de noms."
+    ],
+    "expected": [
+      "Lille",
+      "Tours"
+    ]
+  },
+  {
+    "id": "multilingual/german",
+    "turns": [
+      "Der Kurs beginnt am Mittwoch um 11 Uhr. Er wird um einen Tag nach hinten und um zwei Stunden nach vorn verschoben, also morgens früher. Antworte nur mit einem JSON-Objekt mit den Schlüsseln tag (ausgeschriebener Wochentag) und uhr (ganze Zahl)."
+    ],
+    "expected": {
+      "tag": "Donnerstag",
+      "uhr": 9
+    }
+  },
+  {
+    "id": "multilingual/chinese",
+    "turns": [
+      "登记顺序：青岛（已确认），南京（取消），成都（已确认）。请按登记顺序列出已确认的城市，只输出 JSON 字符串数组。"
+    ],
+    "expected": [
+      "青岛",
+      "成都"
+    ]
+  },
+  {
+    "id": "multilingual/arabic",
+    "turns": [
+      "كان في الصندوق الأول عشرة أقلام وفي الثاني قلمان. نقلنا ثلاثة أقلام من الأول إلى الثاني. أجب فقط بمصفوفة JSON فيها عدد الأقلام في الصندوق الأول ثم الثاني، بأرقام 0-9."
+    ],
+    "expected": [
+      7,
+      5
+    ]
+  },
+  {
+    "id": "long/edges",
+    "ledger": {
+      "seed": "north",
+      "rows": 1024,
+      "query": [
+        7,
+        1017
+      ]
+    },
+    "expected": [
+      "c89b8a63677d",
+      "39c47a6e20ce"
+    ]
+  },
+  {
+    "id": "long/middle",
+    "ledger": {
+      "seed": "east",
+      "rows": 1024,
+      "query": [
+        515,
+        490
+      ]
+    },
+    "expected": [
+      "3c1d97474a3c",
+      "85e057b1f400"
+    ]
+  },
+  {
+    "id": "long/reverse",
+    "ledger": {
+      "seed": "south",
+      "rows": 1024,
+      "query": [
+        903,
+        104
+      ]
+    },
+    "expected": [
+      "c7e5c6a090a1",
+      "58647508d84d"
+    ]
+  },
+  {
+    "id": "long/quarters",
+    "ledger": {
+      "seed": "west",
+      "rows": 1024,
+      "query": [
+        253,
+        768
+      ]
+    },
+    "expected": [
+      "bbdc6b69944b",
+      "2c6a8318eaf6"
+    ]
+  }
+]
