@@ -19,6 +19,7 @@ struct llama_context;
 
 class llama_kv_cache : public llama_memory_i {
 public:
+    const llama_model & get_model() const { return model; }
     struct stream_copy_info {
         bool empty() const {
             assert(ssrc.size() == sdst.size());

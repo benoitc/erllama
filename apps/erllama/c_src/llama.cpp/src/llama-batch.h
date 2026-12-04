@@ -19,6 +19,19 @@ struct llama_ubatch {
         return b_equal_seqs != 0;
     }
 
+    bool mixed_lengths() const { return n_tokens > 0 && n_seq_tokens == 0; }
+
+    std::vector<uint32_t> sequence_offsets() const {
+        std::vector<uint32_t> offsets;
+        for (uint32_t i = 0; i < n_tokens; ++i) {
+            if (i == 0 || seq_id[i][0] != seq_id[i - 1][0]) {
+                offsets.push_back(i);
+            }
+        }
+        offsets.push_back(n_tokens);
+        return offsets;
+    }
+
     // typical for M-RoPE cases:
     //   0 - sequential position of the tokens/embeddings in the sequence
     //   1 - y position in the image

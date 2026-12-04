@@ -70,6 +70,34 @@ llama_memory_hybrid_idx::llama_memory_hybrid_idx(
             nullptr, filter_idx, nullptr, nullptr, "idx_");
     }()) {}
 
+// Transient left padding inside KDA requires an empty convolution and DeltaNet state.
+static uint32_t cold_mixed_sequences(const llama_batch & b, uint32_t limit,
+                                     llama_memory_recurrent * recurrent, llama_kv_cache * attn) {
+    if (!b.token || b.embd || !b.seq_id || !b.pos || !b.n_seq_id || b.n_tokens < 2 ||
+        (uint32_t)b.n_tokens > limit) {
+        return 0;
+    }
+    std::vector<llama_seq_id> seen;
+    uint32_t longest = 0;
+    int start = 0;
+    for (int i = 0; i < b.n_tokens; ++i) {
+        if (b.n_seq_id[i] != 1) { return 0; }
+        const auto seq = b.seq_id[i][0];
+        if (i == 0 || seq != b.seq_id[i-1][0]) {
+            if (std::find(seen.begin(), seen.end(), seq) != seen.end() ||
+                recurrent->seq_pos_max(seq) >= 0 || attn->seq_pos_max(seq) >= 0) { return 0; }
+            seen.push_back(seq);
+            start = i;
+        }
+        if (b.pos[i] != i - start) { return 0; }
+        longest = std::max(longest, (uint32_t)(i-start+1));
+        if ((i+1 == b.n_tokens || (b.n_seq_id[i+1] == 1 && seq != b.seq_id[i+1][0])) &&
+            (uint32_t)(i-start+1) <= recurrent->n_rs_seq+1) { return 0; }
+    }
+    const auto rect = seen.size()*longest;
+    return seen.size() > 1 && rect != (size_t)b.n_tokens && rect <= limit ? seen.size() : 0;
+}
+
 llama_memory_context_ptr llama_memory_hybrid_idx::init_batch(llama_batch_allocr & balloc, uint32_t n_ubatch, bool embd_all) {
     // note: repeats llama_memory_hybrid::init_batch, as the indexer needs the attention slot infos that the base context hides
     do {
@@ -78,7 +106,18 @@ llama_memory_context_ptr llama_memory_hybrid_idx::init_batch(llama_batch_allocr 
         // follow the recurrent pattern for creating the ubatch splits
         std::vector<llama_ubatch> ubatches;
 
-        while (true) {
+        const char * opt = std::getenv("ERLLAMA_GLM_MIXED_PREFILL");
+        if (!embd_all && opt && std::string(opt) == "1" &&
+            get_mem_attn()->get_model().arch == LLM_ARCH_GLM5_NEXT && get_mem_attn()->get_n_stream() == 1) {
+            const uint32_t sequences = cold_mixed_sequences(balloc.get_batch(), n_ubatch, get_mem_recr(), get_mem_attn());
+            if (sequences) {
+                auto packed = balloc.split_simple(n_ubatch);
+                packed.n_seqs = sequences;
+                packed.n_seq_tokens = 0;
+                ubatches.push_back(std::move(packed));
+            }
+        }
+        while (balloc.get_n_used() < balloc.get_n_tokens()) {
             llama_ubatch ubatch;
 
             if (embd_all) {

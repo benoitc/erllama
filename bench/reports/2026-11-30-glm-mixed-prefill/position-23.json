@@ -1,0 +1,742 @@
+{
+  "controls": {
+    "stock": {
+      "decisions_matched_to_previous": 1000,
+      "digests_matched_to_previous": 8,
+      "reductions": [
+        360,
+        360
+      ]
+    },
+    "mixed": {
+      "decisions_matched_to_previous": 1000,
+      "digests_matched_to_previous": 8,
+      "reductions": [
+        90,
+        90
+      ]
+    },
+    "swap": {
+      "decisions_matched_to_previous": 1000,
+      "digests_matched_to_previous": 8,
+      "reductions": [
+        90,
+        90
+      ]
+    }
+  },
+  "ranks": [
+    {
+      "stock": {
+        "layout": {
+          "22": [
+            23,
+            3,
+            0,
+            22,
+            32,
+            128,
+            3
+          ],
+          "23": [
+            4,
+            3,
+            0,
+            0,
+            32,
+            128,
+            3
+          ]
+        },
+        "22.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.live": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.live": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.entry": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.exit": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "shadow_at_23": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "stored_at_22_vs_entry": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        }
+      },
+      "mixed": {
+        "layout": {
+          "22": [
+            30,
+            4,
+            0,
+            25,
+            32,
+            128,
+            3
+          ],
+          "23": [
+            30,
+            4,
+            0,
+            26,
+            32,
+            128,
+            3
+          ]
+        },
+        "22.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.beta": {
+          "values": 32,
+          "changed_bits_count": 12,
+          "changed_values": 12,
+          "max_abs": 5.960464477539063e-08
+        },
+        "22.live": {
+          "values": 4096,
+          "changed_bits_count": 2022,
+          "changed_values": 2022,
+          "max_abs": 4.656612873077393e-10
+        },
+        "23.q": {
+          "values": 4096,
+          "changed_bits_count": 4096,
+          "changed_values": 4096,
+          "max_abs": 0.00014778971672058105
+        },
+        "23.k": {
+          "values": 4096,
+          "changed_bits_count": 4092,
+          "changed_values": 4092,
+          "max_abs": 5.5033713579177856e-05
+        },
+        "23.v": {
+          "values": 4096,
+          "changed_bits_count": 4081,
+          "changed_values": 4081,
+          "max_abs": 6.665010005235672e-06
+        },
+        "23.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.beta": {
+          "values": 32,
+          "changed_bits_count": 16,
+          "changed_values": 16,
+          "max_abs": 1.1920928955078125e-07
+        },
+        "23.live": {
+          "values": 4096,
+          "changed_bits_count": 4095,
+          "changed_values": 4095,
+          "max_abs": 1.291482476517558e-07
+        },
+        "23.entry": {
+          "values": 524288,
+          "changed_bits_count": 239673,
+          "changed_values": 239673,
+          "max_abs": 3.725290298461914e-09
+        },
+        "23.exit": {
+          "values": 524288,
+          "changed_bits_count": 523512,
+          "changed_values": 523512,
+          "max_abs": 2.1685264073312283e-06
+        },
+        "shadow_at_23": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "shadow_at_22": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        }
+      },
+      "swap": {
+        "layout": {
+          "22": [
+            30,
+            4,
+            0,
+            25,
+            32,
+            128,
+            3
+          ],
+          "23": [
+            30,
+            4,
+            0,
+            26,
+            32,
+            128,
+            3
+          ]
+        },
+        "22.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.live": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.q": {
+          "values": 4096,
+          "changed_bits_count": 4096,
+          "changed_values": 4096,
+          "max_abs": 0.00014778971672058105
+        },
+        "23.k": {
+          "values": 4096,
+          "changed_bits_count": 4092,
+          "changed_values": 4092,
+          "max_abs": 5.5033713579177856e-05
+        },
+        "23.v": {
+          "values": 4096,
+          "changed_bits_count": 4081,
+          "changed_values": 4081,
+          "max_abs": 6.665010005235672e-06
+        },
+        "23.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.live": {
+          "values": 4096,
+          "changed_bits_count": 4096,
+          "changed_values": 4096,
+          "max_abs": 1.291518856305629e-07
+        },
+        "23.entry": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.exit": {
+          "values": 524288,
+          "changed_bits_count": 523492,
+          "changed_values": 523492,
+          "max_abs": 2.168555511161685e-06
+        },
+        "shadow_at_23": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "shadow_at_22": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        }
+      }
+    },
+    {
+      "stock": {
+        "layout": {
+          "22": [
+            23,
+            3,
+            0,
+            22,
+            32,
+            128,
+            3
+          ],
+          "23": [
+            4,
+            3,
+            0,
+            0,
+            32,
+            128,
+            3
+          ]
+        },
+        "22.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.live": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.live": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.entry": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.exit": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "shadow_at_23": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "stored_at_22_vs_entry": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        }
+      },
+      "mixed": {
+        "layout": {
+          "22": [
+            30,
+            4,
+            0,
+            25,
+            32,
+            128,
+            3
+          ],
+          "23": [
+            30,
+            4,
+            0,
+            26,
+            32,
+            128,
+            3
+          ]
+        },
+        "22.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.beta": {
+          "values": 32,
+          "changed_bits_count": 8,
+          "changed_values": 8,
+          "max_abs": 1.1920928955078125e-07
+        },
+        "22.live": {
+          "values": 4096,
+          "changed_bits_count": 1626,
+          "changed_values": 1626,
+          "max_abs": 1.862645149230957e-09
+        },
+        "23.q": {
+          "values": 4096,
+          "changed_bits_count": 4094,
+          "changed_values": 4094,
+          "max_abs": 0.00012031197547912598
+        },
+        "23.k": {
+          "values": 4096,
+          "changed_bits_count": 4090,
+          "changed_values": 4090,
+          "max_abs": 6.314052734524012e-05
+        },
+        "23.v": {
+          "values": 4096,
+          "changed_bits_count": 4089,
+          "changed_values": 4089,
+          "max_abs": 7.722992449998856e-06
+        },
+        "23.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.beta": {
+          "values": 32,
+          "changed_bits_count": 15,
+          "changed_values": 15,
+          "max_abs": 1.1920928955078125e-07
+        },
+        "23.live": {
+          "values": 4096,
+          "changed_bits_count": 4096,
+          "changed_values": 4096,
+          "max_abs": 3.073364496231079e-07
+        },
+        "23.entry": {
+          "values": 524288,
+          "changed_bits_count": 193763,
+          "changed_values": 193763,
+          "max_abs": 1.4901161193847656e-08
+        },
+        "23.exit": {
+          "values": 524288,
+          "changed_bits_count": 523474,
+          "changed_values": 523474,
+          "max_abs": 3.28070018440485e-06
+        },
+        "shadow_at_23": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "shadow_at_22": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        }
+      },
+      "swap": {
+        "layout": {
+          "22": [
+            30,
+            4,
+            0,
+            25,
+            32,
+            128,
+            3
+          ],
+          "23": [
+            30,
+            4,
+            0,
+            26,
+            32,
+            128,
+            3
+          ]
+        },
+        "22.q": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.k": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.v": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "22.live": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.q": {
+          "values": 4096,
+          "changed_bits_count": 4094,
+          "changed_values": 4094,
+          "max_abs": 0.00012031197547912598
+        },
+        "23.k": {
+          "values": 4096,
+          "changed_bits_count": 4090,
+          "changed_values": 4090,
+          "max_abs": 6.314052734524012e-05
+        },
+        "23.v": {
+          "values": 4096,
+          "changed_bits_count": 4089,
+          "changed_values": 4089,
+          "max_abs": 7.722992449998856e-06
+        },
+        "23.decay": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.beta": {
+          "values": 32,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.live": {
+          "values": 4096,
+          "changed_bits_count": 4096,
+          "changed_values": 4096,
+          "max_abs": 3.073364496231079e-07
+        },
+        "23.entry": {
+          "values": 524288,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "23.exit": {
+          "values": 524288,
+          "changed_bits_count": 523429,
+          "changed_values": 523429,
+          "max_abs": 3.28070018440485e-06
+        },
+        "shadow_at_23": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        },
+        "shadow_at_22": {
+          "values": 4096,
+          "changed_bits_count": 0,
+          "changed_values": 0,
+          "max_abs": 0.0
+        }
+      }
+    }
+  ]
+}

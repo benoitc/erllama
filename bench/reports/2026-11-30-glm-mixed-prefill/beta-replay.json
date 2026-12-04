@@ -1,0 +1,754 @@
+{
+  "native": {
+    "decisions": {
+      "prev_stock-stock": {
+        "matches": 1000,
+        "digest_matches": 8,
+        "mismatch_decisions": [
+          [],
+          [],
+          [],
+          []
+        ]
+      },
+      "prev_mixed-mixed": {
+        "matches": 1000,
+        "digest_matches": 8,
+        "mismatch_decisions": [
+          [],
+          [],
+          [],
+          []
+        ]
+      },
+      "stock-mixed": {
+        "matches": 972,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            28,
+            30,
+            42,
+            49,
+            55,
+            111,
+            114,
+            158,
+            182,
+            231
+          ],
+          [
+            15,
+            49,
+            145,
+            148,
+            166,
+            184
+          ],
+          [
+            45,
+            103,
+            115,
+            145,
+            158,
+            250
+          ],
+          [
+            50,
+            78,
+            101,
+            124,
+            141,
+            195
+          ]
+        ]
+      },
+      "stock-swap": {
+        "matches": 969,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            27,
+            49,
+            78,
+            114,
+            182,
+            197,
+            218,
+            231
+          ],
+          [
+            42,
+            49,
+            57,
+            95,
+            145,
+            148,
+            238
+          ],
+          [
+            103,
+            115,
+            139,
+            172,
+            189,
+            213,
+            250
+          ],
+          [
+            29,
+            69,
+            78,
+            124,
+            141,
+            193,
+            195,
+            213,
+            244
+          ]
+        ]
+      },
+      "mixed-sham": {
+        "matches": 1000,
+        "digest_matches": 8,
+        "mismatch_decisions": [
+          [],
+          [],
+          [],
+          []
+        ]
+      },
+      "mixed-swap": {
+        "matches": 967,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            27,
+            28,
+            30,
+            42,
+            55,
+            78,
+            111,
+            114,
+            158,
+            197,
+            218
+          ],
+          [
+            15,
+            42,
+            49,
+            57,
+            95,
+            166,
+            184,
+            238
+          ],
+          [
+            45,
+            139,
+            145,
+            158,
+            172,
+            189,
+            213
+          ],
+          [
+            29,
+            50,
+            69,
+            101,
+            193,
+            213,
+            244
+          ]
+        ]
+      }
+    },
+    "activations_by_rank": [
+      {
+        "stock-mixed": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2674,
+            "values": 3328,
+            "max_abs": 0.0012094974517822266,
+            "relative_l2": 8.705756554978294e-05
+          },
+          "beta": {
+            "rows_different": 104,
+            "values_different": 971,
+            "values": 3328,
+            "max_abs": 0.0002548694610595703,
+            "relative_l2": 2.80981003081104e-05
+          }
+        },
+        "mixed-sham": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        },
+        "stock-swap": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2674,
+            "values": 3328,
+            "max_abs": 0.0012094974517822266,
+            "relative_l2": 8.705756554978294e-05
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        },
+        "mixed-swap": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 104,
+            "values_different": 971,
+            "values": 3328,
+            "max_abs": 0.0002548694610595703,
+            "relative_l2": 2.8098067433554628e-05
+          }
+        }
+      },
+      {
+        "stock-mixed": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2563,
+            "values": 3328,
+            "max_abs": 0.0016775131225585938,
+            "relative_l2": 7.283958792156869e-05
+          },
+          "beta": {
+            "rows_different": 103,
+            "values_different": 881,
+            "values": 3328,
+            "max_abs": 0.0002617835998535156,
+            "relative_l2": 2.2124635766773107e-05
+          }
+        },
+        "mixed-sham": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        },
+        "stock-swap": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2563,
+            "values": 3328,
+            "max_abs": 0.0016775131225585938,
+            "relative_l2": 7.283958792156869e-05
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        },
+        "mixed-swap": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 3328,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 103,
+            "values_different": 881,
+            "values": 3328,
+            "max_abs": 0.0002617835998535156,
+            "relative_l2": 2.212460851448576e-05
+          }
+        }
+      }
+    ]
+  },
+  "graph_probe": {
+    "decisions": {
+      "prev_stock-stock": {
+        "matches": 976,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            49,
+            114,
+            182,
+            197,
+            218,
+            247
+          ],
+          [
+            49,
+            71,
+            145,
+            148,
+            238
+          ],
+          [
+            10,
+            103,
+            145,
+            213
+          ],
+          [
+            29,
+            69,
+            78,
+            105,
+            124,
+            141,
+            178,
+            195,
+            208
+          ]
+        ]
+      },
+      "prev_mixed-mixed": {
+        "matches": 982,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            55,
+            114,
+            158,
+            218,
+            231,
+            247
+          ],
+          [
+            50,
+            184,
+            240,
+            241
+          ],
+          [
+            45,
+            115,
+            198,
+            213
+          ],
+          [
+            29,
+            50,
+            101,
+            208
+          ]
+        ]
+      },
+      "stock-mixed": {
+        "matches": 977,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            28,
+            30,
+            42,
+            111,
+            114,
+            197,
+            218
+          ],
+          [
+            15,
+            49,
+            50,
+            71,
+            166,
+            238,
+            240,
+            241
+          ],
+          [
+            10,
+            158,
+            198,
+            250
+          ],
+          [
+            69,
+            78,
+            105,
+            178
+          ]
+        ]
+      },
+      "stock-swap": {
+        "matches": 976,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            182,
+            218,
+            231
+          ],
+          [
+            42,
+            49,
+            57,
+            71,
+            75,
+            95,
+            118
+          ],
+          [
+            10,
+            31,
+            39,
+            101,
+            172,
+            189,
+            213
+          ],
+          [
+            29,
+            69,
+            78,
+            105,
+            178,
+            193,
+            244
+          ]
+        ]
+      },
+      "mixed-sham": {
+        "matches": 1000,
+        "digest_matches": 8,
+        "mismatch_decisions": [
+          [],
+          [],
+          [],
+          []
+        ]
+      },
+      "mixed-swap": {
+        "matches": 969,
+        "digest_matches": 0,
+        "mismatch_decisions": [
+          [
+            28,
+            30,
+            42,
+            111,
+            114,
+            182,
+            197,
+            231
+          ],
+          [
+            15,
+            42,
+            50,
+            57,
+            75,
+            95,
+            118,
+            166,
+            238,
+            240,
+            241
+          ],
+          [
+            31,
+            39,
+            101,
+            158,
+            172,
+            189,
+            198,
+            213,
+            250
+          ],
+          [
+            29,
+            193,
+            244
+          ]
+        ]
+      }
+    },
+    "activations_by_rank": [
+      {
+        "stock-mixed": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2674,
+            "values": 6656,
+            "max_abs": 0.0012094974517822266,
+            "relative_l2": 8.705756554978294e-05
+          },
+          "beta": {
+            "rows_different": 104,
+            "values_different": 971,
+            "values": 6656,
+            "max_abs": 0.0002548694610595703,
+            "relative_l2": 2.80981003081104e-05
+          },
+          "scan": {
+            "rows_different": 104,
+            "values_different": 237339,
+            "values": 851968,
+            "max_abs": 5.657202564179897e-07,
+            "relative_l2": 0.00019257337675549158
+          },
+          "end": {
+            "rows_different": 44,
+            "values_different": 715501,
+            "values": 1703936,
+            "max_abs": 0.003818944445811212,
+            "relative_l2": 0.00458427035748137
+          }
+        },
+        "mixed-sham": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "scan": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 851968,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "end": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 1703936,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        },
+        "stock-swap": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2674,
+            "values": 6656,
+            "max_abs": 0.0012094974517822266,
+            "relative_l2": 8.705756554978294e-05
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "scan": {
+            "rows_different": 35,
+            "values_different": 143349,
+            "values": 851968,
+            "max_abs": 5.657784640789032e-07,
+            "relative_l2": 0.00019195647015863142
+          },
+          "end": {
+            "rows_different": 35,
+            "values_different": 573423,
+            "values": 1703936,
+            "max_abs": 0.003819343983195722,
+            "relative_l2": 0.004530769907990009
+          }
+        },
+        "mixed-swap": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 104,
+            "values_different": 971,
+            "values": 6656,
+            "max_abs": 0.0002548694610595703,
+            "relative_l2": 2.8098067433554628e-05
+          },
+          "scan": {
+            "rows_different": 104,
+            "values_different": 210864,
+            "values": 851968,
+            "max_abs": 5.052424967288971e-07,
+            "relative_l2": 2.0048077178692587e-05
+          },
+          "end": {
+            "rows_different": 36,
+            "values_different": 578754,
+            "values": 1703936,
+            "max_abs": 0.0028710896149277687,
+            "relative_l2": 0.0017069950869179225
+          }
+        }
+      },
+      {
+        "stock-mixed": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2563,
+            "values": 6656,
+            "max_abs": 0.0016775131225585938,
+            "relative_l2": 7.283958792156869e-05
+          },
+          "beta": {
+            "rows_different": 103,
+            "values_different": 881,
+            "values": 6656,
+            "max_abs": 0.0002617835998535156,
+            "relative_l2": 2.2124635766773107e-05
+          },
+          "scan": {
+            "rows_different": 104,
+            "values_different": 226947,
+            "values": 851968,
+            "max_abs": 1.8998980522155762e-06,
+            "relative_l2": 9.62755878663479e-05
+          },
+          "end": {
+            "rows_different": 44,
+            "values_different": 715501,
+            "values": 1703936,
+            "max_abs": 0.003818944445811212,
+            "relative_l2": 0.00458427035748137
+          }
+        },
+        "mixed-sham": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "scan": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 851968,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "end": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 1703936,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          }
+        },
+        "stock-swap": {
+          "pre": {
+            "rows_different": 104,
+            "values_different": 2563,
+            "values": 6656,
+            "max_abs": 0.0016775131225585938,
+            "relative_l2": 7.283958792156869e-05
+          },
+          "beta": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "scan": {
+            "rows_different": 35,
+            "values_different": 143347,
+            "values": 851968,
+            "max_abs": 2.2426247596740723e-06,
+            "relative_l2": 9.627208534336104e-05
+          },
+          "end": {
+            "rows_different": 35,
+            "values_different": 573423,
+            "values": 1703936,
+            "max_abs": 0.003819343983195722,
+            "relative_l2": 0.004530769907990009
+          }
+        },
+        "mixed-swap": {
+          "pre": {
+            "rows_different": 0,
+            "values_different": 0,
+            "values": 6656,
+            "max_abs": 0.0,
+            "relative_l2": 0.0
+          },
+          "beta": {
+            "rows_different": 103,
+            "values_different": 881,
+            "values": 6656,
+            "max_abs": 0.0002617835998535156,
+            "relative_l2": 2.212460851448576e-05
+          },
+          "scan": {
+            "rows_different": 104,
+            "values_different": 194904,
+            "values": 851968,
+            "max_abs": 7.636845111846924e-07,
+            "relative_l2": 9.696288821536915e-06
+          },
+          "end": {
+            "rows_different": 36,
+            "values_different": 578754,
+            "values": 1703936,
+            "max_abs": 0.0028710896149277687,
+            "relative_l2": 0.0017069950869179225
+          }
+        }
+      }
+    ]
+  }
+}
