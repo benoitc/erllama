@@ -15,5 +15,5 @@ if [[ $mode == prepare ]]; then
 elif [[ $mode == run ]]; then
   scope=${3:?pilot or full}; [[ $scope == full || $scope == pilot ]]
   # The caller stages independently produced, checksum-verified receipts here first.
-  ssh "$host0" "cd $stage && flock -n ~/erllama-tp/.serving-window.lock bash window.sh $id $scope"
+  ssh "$host0" "cd $stage && flock --nonblock --close ~/erllama-tp/.serving-window.lock bash window.sh $id $scope"
 else exit 2; fi
