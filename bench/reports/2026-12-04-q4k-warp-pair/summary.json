@@ -1,0 +1,288 @@
+[
+  {
+    "rank": 0,
+    "check": {
+      "captures": 16,
+      "floats": 1048576,
+      "differences": 0
+    },
+    "stock_ms": 1.12512799375,
+    "pair_ms": 1.136578996875,
+    "difference_ms": -0.011451003125000019,
+    "projected_42_layers_ms": -0.4809421312500008,
+    "faster_captures": 2,
+    "captures": [
+      {
+        "call": 127,
+        "stock_ms": 1.38270395,
+        "pair_ms": 1.398272,
+        "difference_ms": -0.015568049999999944
+      },
+      {
+        "call": 141,
+        "stock_ms": 0.927568,
+        "pair_ms": 0.94304,
+        "difference_ms": -0.015472000000000041
+      },
+      {
+        "call": 154,
+        "stock_ms": 1.1126559999999999,
+        "pair_ms": 1.123936,
+        "difference_ms": -0.011280000000000179
+      },
+      {
+        "call": 166,
+        "stock_ms": 0.895552,
+        "pair_ms": 0.898608,
+        "difference_ms": -0.0030559999999999476
+      },
+      {
+        "call": 379,
+        "stock_ms": 1.4088319999999999,
+        "pair_ms": 1.41828795,
+        "difference_ms": -0.009455950000000213
+      },
+      {
+        "call": 393,
+        "stock_ms": 0.9614240000000001,
+        "pair_ms": 0.97488,
+        "difference_ms": -0.013455999999999912
+      },
+      {
+        "call": 406,
+        "stock_ms": 1.075264,
+        "pair_ms": 1.092704,
+        "difference_ms": -0.0174399999999999
+      },
+      {
+        "call": 418,
+        "stock_ms": 0.941456,
+        "pair_ms": 0.9548,
+        "difference_ms": -0.013344000000000023
+      },
+      {
+        "call": 799,
+        "stock_ms": 1.386848,
+        "pair_ms": 1.401456,
+        "difference_ms": -0.014607999999999954
+      },
+      {
+        "call": 813,
+        "stock_ms": 0.9976480000000001,
+        "pair_ms": 0.995184,
+        "difference_ms": 0.0024640000000001328
+      },
+      {
+        "call": 826,
+        "stock_ms": 1.065184,
+        "pair_ms": 1.0787360000000001,
+        "difference_ms": -0.01355200000000023
+      },
+      {
+        "call": 838,
+        "stock_ms": 1.26294395,
+        "pair_ms": 1.27448,
+        "difference_ms": -0.011536050000000131
+      },
+      {
+        "call": 1345,
+        "stock_ms": 1.4304160000000001,
+        "pair_ms": 1.445792,
+        "difference_ms": -0.015375999999999834
+      },
+      {
+        "call": 1359,
+        "stock_ms": 0.99152,
+        "pair_ms": 0.990352,
+        "difference_ms": 0.0011679999999999469
+      },
+      {
+        "call": 1372,
+        "stock_ms": 1.087696,
+        "pair_ms": 1.100752,
+        "difference_ms": -0.013055999999999957
+      },
+      {
+        "call": 1384,
+        "stock_ms": 1.074336,
+        "pair_ms": 1.093984,
+        "difference_ms": -0.01964800000000011
+      }
+    ],
+    "service": {
+      "observations": 308,
+      "discarded_attempts": 0,
+      "last_health": {
+        "at": 1796340669.1083229,
+        "connections": 0,
+        "waiting": 0,
+        "metrics": {
+          "requests_running": 0,
+          "requests_waiting": 0,
+          "generation_tokens_running": 0,
+          "prompt_tokens_total": 2373379,
+          "generation_tokens_total": 11437,
+          "request_latency_seconds_count": 39
+        },
+        "MemFree": 2956750848,
+        "MemAvailable": 7252316160,
+        "job": "time",
+        "event": "finished",
+        "attempt": 1
+      }
+    },
+    "check_prechecks": {
+      "count": 17,
+      "max_free_cuda_bytes": 2039697408,
+      "required_cuda_bytes": 2038431744
+    },
+    "time_prechecks": {
+      "count": 1,
+      "max_free_cuda_bytes": 2632675328,
+      "required_cuda_bytes": 2038431744
+    }
+  },
+  {
+    "rank": 1,
+    "check": {
+      "captures": 16,
+      "floats": 1048576,
+      "differences": 0
+    },
+    "stock_ms": 1.081756,
+    "pair_ms": 1.1031819999999999,
+    "difference_ms": -0.021426000000000035,
+    "projected_42_layers_ms": -0.8998920000000015,
+    "faster_captures": 0,
+    "captures": [
+      {
+        "call": 127,
+        "stock_ms": 1.322752,
+        "pair_ms": 1.34822395,
+        "difference_ms": -0.02547195000000002
+      },
+      {
+        "call": 141,
+        "stock_ms": 0.893312,
+        "pair_ms": 0.915152,
+        "difference_ms": -0.02183999999999997
+      },
+      {
+        "call": 154,
+        "stock_ms": 1.065584,
+        "pair_ms": 1.0849920000000002,
+        "difference_ms": -0.019408000000000092
+      },
+      {
+        "call": 166,
+        "stock_ms": 0.8657600000000001,
+        "pair_ms": 0.8740479999999999,
+        "difference_ms": -0.008287999999999851
+      },
+      {
+        "call": 379,
+        "stock_ms": 1.341888,
+        "pair_ms": 1.3635039999999998,
+        "difference_ms": -0.021615999999999858
+      },
+      {
+        "call": 393,
+        "stock_ms": 0.931584,
+        "pair_ms": 0.9501280000000001,
+        "difference_ms": -0.018544000000000116
+      },
+      {
+        "call": 406,
+        "stock_ms": 1.041728,
+        "pair_ms": 1.0627680000000002,
+        "difference_ms": -0.02104000000000017
+      },
+      {
+        "call": 418,
+        "stock_ms": 0.906032,
+        "pair_ms": 0.929536,
+        "difference_ms": -0.02350400000000008
+      },
+      {
+        "call": 799,
+        "stock_ms": 1.336496,
+        "pair_ms": 1.36288005,
+        "difference_ms": -0.026384050000000103
+      },
+      {
+        "call": 813,
+        "stock_ms": 0.9588,
+        "pair_ms": 0.9599679999999999,
+        "difference_ms": -0.0011679999999999469
+      },
+      {
+        "call": 826,
+        "stock_ms": 1.01376,
+        "pair_ms": 1.0436480499999998,
+        "difference_ms": -0.029888049999999833
+      },
+      {
+        "call": 838,
+        "stock_ms": 1.22016,
+        "pair_ms": 1.278688,
+        "difference_ms": -0.058528000000000135
+      },
+      {
+        "call": 1345,
+        "stock_ms": 1.3723999999999998,
+        "pair_ms": 1.387616,
+        "difference_ms": -0.015216000000000118
+      },
+      {
+        "call": 1359,
+        "stock_ms": 0.9550719999999999,
+        "pair_ms": 0.965632,
+        "difference_ms": -0.010560000000000125
+      },
+      {
+        "call": 1372,
+        "stock_ms": 1.0495999999999999,
+        "pair_ms": 1.0697279499999999,
+        "difference_ms": -0.020127950000000006
+      },
+      {
+        "call": 1384,
+        "stock_ms": 1.0331679999999999,
+        "pair_ms": 1.0544,
+        "difference_ms": -0.02123200000000014
+      }
+    ],
+    "service": {
+      "observations": 50,
+      "discarded_attempts": 0,
+      "last_health": {
+        "at": 1796340668.954889,
+        "connections": 0,
+        "waiting": 0,
+        "metrics": {
+          "requests_running": 0,
+          "requests_waiting": 0,
+          "generation_tokens_running": 0,
+          "prompt_tokens_total": 2373379,
+          "generation_tokens_total": 11437,
+          "request_latency_seconds_count": 39
+        },
+        "MemFree": 3430182912,
+        "MemAvailable": 9255780352,
+        "job": "time",
+        "event": "finished",
+        "attempt": 1
+      }
+    },
+    "check_prechecks": {
+      "count": 1,
+      "max_free_cuda_bytes": 3199143936,
+      "required_cuda_bytes": 2038431744
+    },
+    "time_prechecks": {
+      "count": 1,
+      "max_free_cuda_bytes": 3153547264,
+      "required_cuda_bytes": 2038431744
+    }
+  }
+]

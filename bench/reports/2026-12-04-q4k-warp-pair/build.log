@@ -1,0 +1,6 @@
+/home/benoitc/erllama-tp/q4k-warpair-G4RicA/kernel.cu:2:17: warning: no previous declaration for ‘void stock(const char*, const char*, const int*, const int*, const ggml_cuda_mm_id_tile_spec*, float*, float)’ [-Wmissing-declarations]
+    2 | extern "C" void KERNEL(const char *up, const char *gate, const int *y, const int *slots,
+      |                 ^~~~~
+/home/benoitc/erllama-tp/q4k-warpair-G4RicA/kernel.cu:2:17: warning: no previous declaration for ‘void warp_pair(const char*, const char*, const int*, const int*, const ggml_cuda_mm_id_tile_spec*, float*, float)’ [-Wmissing-declarations]
+    2 | extern "C" void KERNEL(const char *up, const char *gate, const int *y, const int *slots,
+      |                 ^~~~~~~~~

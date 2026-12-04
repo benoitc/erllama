@@ -1,0 +1,23 @@
+
+Fatbin ptx code:
+================
+arch = sm_121a
+code version = [9,0]
+host = linux
+compile_size = 64bit
+compressed
+ptxasOptions = 
+
+Fatbin elf code:
+================
+arch = sm_121a
+code version = [1,8]
+host = linux
+compile_size = 64bit
+compressed
+
+Resource usage:
+ Common:
+  GLOBAL:26792 CONSTANT[4]:88
+ Function _Z9mul_mat_qIL9ggml_type12ELi8ELb0EL9ggml_prec30ELb1ELb0EEvPKcS3_PKiS5_PK25ggml_cuda_mm_id_tile_specPfS9_PKf11ggml_glu_opfSB_SB_5uint3iiiiiSD_SD_iiiSD_SD_iiiSD_:
+  REG:158 STACK:0 SHARED:1024 LOCAL:0 CONSTANT[2]:32 CONSTANT[0]:1100 TEXTURE:0 SURFACE:0 SAMPLER:0
