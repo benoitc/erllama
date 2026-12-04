@@ -26,6 +26,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
   41.15 tokens/s in total on two DGX Sparks, up from 39.07. The CUDA
   backend now uses MMQ from five rows for routed Q4_K experts on GB10.
 
+### Fixed
+
+- Concurrent requests share one decode tick. New admissions no longer queue
+  redundant steps ahead of cancels and status calls.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

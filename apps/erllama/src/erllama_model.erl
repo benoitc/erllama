@@ -1033,7 +1033,7 @@ list_adapters(Model) ->
 %% gen_statem callbacks
 %% =============================================================================
 
-callback_mode() -> state_functions.
+callback_mode() -> [state_functions, state_enter].
 
 %% Test-only: returns the current backend state. Used by sampler
 %% plumbing tests to assert that configure_sampler/2 lands the right
@@ -1347,6 +1347,9 @@ idle(EventType, EventContent, Data) ->
 %% State: running (one or more in-flight requests)
 %% =============================================================================
 
+running(enter, _OldState, _Data) ->
+    schedule_tick(),
+    keep_state_and_data;
 running({call, From}, {complete, Prompt, Opts}, Data) ->
     admit({complete, From, Prompt, Opts}, Data);
 running({call, From}, {prefill_only, PromptTokens, Opts}, Data) ->
@@ -1533,7 +1536,6 @@ admit_normal(Item, Data = #data{idle_seq_ids = [SeqId | Rest]}) ->
 start_admission(Item, SeqId, Mode, Data) ->
     case start_request(Item, SeqId, Mode, Data) of
         {ok, NewData, Actions} ->
-            schedule_tick(),
             {next_state, running, NewData, Actions};
         {error, Reason, From} ->
             %% Sampler build or pre-validation failed. Return the

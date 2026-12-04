@@ -2165,6 +2165,28 @@ model_info_carries_phase_and_pending_len_test() ->
 %% Multi-sequence scheduler (n_seq_max > 1)
 %% =============================================================================
 
+concurrent_admissions_share_one_tick_test() ->
+    with_model(#{}, #{context_opts => #{n_seq_max => 4}}, fun(_) ->
+        Pid = erllama_registry:whereis_name(<<"test_model">>),
+        ok = sys:log(Pid, {true, 100}),
+        ok = sys:suspend(Pid),
+        Requests =
+            try
+                [
+                    gen_statem:send_request(Pid, {complete, <<"hi">>, #{response_tokens => 1}})
+                 || _ <- lists:seq(1, 4)
+                ]
+            after
+                ok = sys:resume(Pid)
+            end,
+        [?assertMatch({reply, {ok, _}}, gen_statem:receive_response(R, 1000)) || R <- Requests],
+        ?assertEqual(idle, erllama_model:status(Pid)),
+        {ok, Events} = sys:log(Pid, get),
+        %% One prefill and one decode for the whole batch. A second tick chain
+        %% drains into idle after all four requests have already finished.
+        ?assertEqual([running, running], [State || {in, {cast, tick}, State} <- Events])
+    end).
+
 %% Two concurrent complete/3 calls with n_seq_max=2 should both
 %% return their own results. The gen_statem dispatches them to
 %% seq_ids 0 and 1, co-batches their decode through one step/2
