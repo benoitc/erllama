@@ -124,6 +124,10 @@ int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batc
     }
     int dr = erllama_safe_decode(c->ctx, batch);
     if (dr != 0) {
+        if (dr == 1 && c->tp_sink_set) {
+            ErlNifEnv *menv = enif_alloc_env();
+            erllama_tp_send(env, c, menv, enif_make_atom(menv, "decode_no_slot"));
+        }
         return dr;
     }
     erllama_ctx_stale_other_rows(c, &batch);
@@ -1399,7 +1403,7 @@ ERL_NIF_TERM nif_tp_decode(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
  *
  * On a rank that does not serve: apply one command the serving rank's
  * sink received, in order: `{decode, Bin}' (the same batch, then the
- * same logits reduction), `{seq_rm, Seq, P0, P1}', `{seq_cp, Src, Dst}',
+ * same logits reduction), `{seq_rm, Seq, P0, P1, RankZeroResult}', `{seq_cp, Src, Dst}',
  * `{nextn, On}' (the serving rank's drafter reads the nextn embeddings,
  * which change the graph).
  * ========================================================================= */
@@ -1447,14 +1451,19 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
         batch.n_tokens = n;
         rc = erllama_ctx_decode(env, c, batch);
         erllama_batch_free(batch);
-    } else if (strcmp(op, "seq_rm") == 0 && arity == 4) {
-        int seq, p0, p1;
+        if (rc == 1) {
+            pthread_mutex_unlock(&c->mu);
+            return erllama_error(env, enif_make_atom(env, "no_kv_slot"));
+        }
+    } else if (strcmp(op, "seq_rm") == 0 && arity == 5) {
+        int seq, p0, p1, expected;
         if (!enif_get_int(env, cmd[1], &seq) || !enif_get_int(env, cmd[2], &p0) ||
-            !enif_get_int(env, cmd[3], &p1)) {
+            !enif_get_int(env, cmd[3], &p1) || !enif_get_int(env, cmd[4], &expected)) {
             pthread_mutex_unlock(&c->mu);
             return enif_make_badarg(env);
         }
-        rc = erllama_safe_memory_seq_rm(c->ctx, seq, p0, p1);
+        int local = erllama_safe_memory_seq_rm(c->ctx, seq, p0, p1);
+        rc = (local != expected || (local != 0 && local != -1));
     } else if (strcmp(op, "draft_layer") == 0 && arity == 3) {
         int layer, on;
         if (!enif_get_int(env, cmd[1], &layer) || !enif_get_int(env, cmd[2], &on) || (on != 0 && on != 1)) {

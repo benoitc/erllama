@@ -273,13 +273,15 @@ ERL_NIF_TERM nif_kv_unpack(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
  * the saved sequence and re-prefills the corresponding token to
  * regenerate logits for the next sample. */
 int erllama_ctx_seq_rm(ErlNifEnv *env, erllama_context_t *c, int seq, int p0, int p1) {
+    int rc = erllama_safe_memory_seq_rm(c->ctx, seq, p0, p1);
     if (c->tp_sink_set) {
         ErlNifEnv *menv = enif_alloc_env();
         erllama_tp_send(env, c, menv,
-                        enif_make_tuple4(menv, enif_make_atom(menv, "seq_rm"), enif_make_int(menv, seq),
-                                         enif_make_int(menv, p0), enif_make_int(menv, p1)));
+                        enif_make_tuple5(menv, enif_make_atom(menv, "seq_rm"), enif_make_int(menv, seq),
+                                         enif_make_int(menv, p0), enif_make_int(menv, p1),
+                                         enif_make_int(menv, rc)));
     }
-    return erllama_safe_memory_seq_rm(c->ctx, seq, p0, p1);
+    return rc;
 }
 
 ERL_NIF_TERM nif_kv_seq_rm(ErlNifEnv *env, int argc,
@@ -374,13 +376,7 @@ ERL_NIF_TERM nif_kv_seq_cp(ErlNifEnv *env, int argc,
         rc = -1;
     }
     if (rc != 0 || dst_max != src_max) {
-        if (c->tp_sink_set) {
-            ErlNifEnv *menv = enif_alloc_env();
-            erllama_tp_send(env, c, menv,
-                            enif_make_tuple4(menv, enif_make_atom(menv, "seq_rm"), enif_make_int(menv, dst),
-                                             enif_make_int(menv, 0), enif_make_int(menv, -1)));
-        }
-        (void) erllama_safe_memory_seq_rm(c->ctx, dst, 0, -1);
+        (void) erllama_ctx_seq_rm(env, c, dst, 0, -1);
         erllama_ctx_mtp_seq_reset(c, dst);
         c->per_seq[dst].next_pos = 0;
         c->per_seq[dst].last_logits_idx = -1;
@@ -421,6 +417,14 @@ ERL_NIF_TERM nif_tp_send(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     }
     if (!erllama_lock_ctx(c)) {
         return erllama_error(env, atom_released);
+    }
+    const ERL_NIF_TERM *cmd;
+    int arity;
+    if (enif_get_tuple(env, argv[1], &arity, &cmd) && arity == 3 &&
+        enif_is_identical(cmd[0], enif_make_atom(env, "reset_context"))) {
+        /* Detaching can send nextn/draft_layer commands. The reset marker
+         * must be this context's last command even if a drafter is still held. */
+        erllama_ctx_mtp_release(env, c);
     }
     ErlNifEnv *menv = enif_alloc_env();
     erllama_tp_send(env, c, menv, enif_make_copy(menv, argv[1]));
