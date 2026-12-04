@@ -1,0 +1,324 @@
+{
+  "experiment": "two-layer GLM routed gate/up HTTP pilot",
+  "layers": [
+    18,
+    43
+  ],
+  "full_model_qualification": false,
+  "matched_250_token_throughput": null,
+  "device_counts": {
+    "shapes": [
+      [
+        {
+          "layer": "18",
+          "calls": "3",
+          "rows": "13",
+          "invalid": "0"
+        },
+        {
+          "layer": "43",
+          "calls": "3",
+          "rows": "13",
+          "invalid": "0"
+        }
+      ],
+      [
+        {
+          "layer": "18",
+          "calls": "3",
+          "rows": "13",
+          "invalid": "0"
+        },
+        {
+          "layer": "43",
+          "calls": "3",
+          "rows": "13",
+          "invalid": "0"
+        }
+      ]
+    ],
+    "smoke": [
+      [
+        {
+          "layer": "18",
+          "calls": "15",
+          "rows": "174",
+          "invalid": "0"
+        },
+        {
+          "layer": "43",
+          "calls": "15",
+          "rows": "174",
+          "invalid": "0"
+        }
+      ],
+      [
+        {
+          "layer": "18",
+          "calls": "15",
+          "rows": "174",
+          "invalid": "0"
+        },
+        {
+          "layer": "43",
+          "calls": "15",
+          "rows": "174",
+          "invalid": "0"
+        }
+      ]
+    ],
+    "cache": [
+      [
+        {
+          "layer": "18",
+          "calls": "77",
+          "rows": "152",
+          "invalid": "0"
+        },
+        {
+          "layer": "43",
+          "calls": "77",
+          "rows": "152",
+          "invalid": "0"
+        }
+      ],
+      [
+        {
+          "layer": "18",
+          "calls": "77",
+          "rows": "152",
+          "invalid": "0"
+        },
+        {
+          "layer": "43",
+          "calls": "77",
+          "rows": "152",
+          "invalid": "0"
+        }
+      ]
+    ]
+  },
+  "shapes": [
+    {
+      "rows": 1,
+      "sha256": "fa75b9f8b85a858216d59f48cccaa20106418e3eb8f67c34deb7199e3b22b8da",
+      "logits_bytes": 619520
+    },
+    {
+      "rows": 4,
+      "sha256": "83c9444aabbec371493e2f4dce20182403dcd6d858d481befcedb37988512956",
+      "logits_bytes": 619520
+    },
+    {
+      "rows": 8,
+      "sha256": "7e732cb6d6440078a28c5817a48a337cc006743a5b2db69219a294e37782b9ee",
+      "logits_bytes": 619520
+    }
+  ],
+  "cold_http": {
+    "stock": {
+      "key": {
+        "quant_type": "q4_k_m",
+        "fingerprint": "9e969567406b8e2763f4420cf428bbeb1822d93ef10501bedd17256fc0d67425",
+        "ctx_params_hash": "1a734bceeeaca04b5ee6dc36bbaae04e4f9e518d57f62682f3bb8ae7230fba18"
+      },
+      "rank_reductions": [
+        1350,
+        1350
+      ],
+      "native": {
+        "rounds": 9,
+        "drafted": 34,
+        "accepted": 29
+      },
+      "requests": [
+        {
+          "status": 200,
+          "prompt_tokens": 24,
+          "completion_tokens": 16,
+          "text_bytes": 71,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 9,
+            "rounds": 9
+          }
+        },
+        {
+          "status": 200,
+          "prompt_tokens": 30,
+          "completion_tokens": 16,
+          "text_bytes": 86,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 8,
+            "rounds": 8
+          }
+        },
+        {
+          "status": 200,
+          "prompt_tokens": 23,
+          "completion_tokens": 16,
+          "text_bytes": 100,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 9,
+            "rounds": 9
+          }
+        },
+        {
+          "status": 200,
+          "prompt_tokens": 27,
+          "completion_tokens": 16,
+          "text_bytes": 72,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 8,
+            "drafted": 8,
+            "rounds": 8
+          }
+        }
+      ]
+    },
+    "pilot": {
+      "key": {
+        "quant_type": "q4_k_m",
+        "fingerprint": "9e969567406b8e2763f4420cf428bbeb1822d93ef10501bedd17256fc0d67425",
+        "ctx_params_hash": "ae208a2383226056c4502ac664beb6bc53fce354ffbb5dcff5861a023d6b02a4"
+      },
+      "rank_reductions": [
+        1350,
+        1350
+      ],
+      "native": {
+        "rounds": 9,
+        "drafted": 34,
+        "accepted": 28
+      },
+      "requests": [
+        {
+          "status": 200,
+          "prompt_tokens": 24,
+          "completion_tokens": 16,
+          "text_bytes": 71,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 9,
+            "rounds": 9
+          }
+        },
+        {
+          "status": 200,
+          "prompt_tokens": 30,
+          "completion_tokens": 16,
+          "text_bytes": 85,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 8,
+            "rounds": 8
+          }
+        },
+        {
+          "status": 200,
+          "prompt_tokens": 23,
+          "completion_tokens": 16,
+          "text_bytes": 100,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 9,
+            "rounds": 9
+          }
+        },
+        {
+          "status": 200,
+          "prompt_tokens": 27,
+          "completion_tokens": 16,
+          "text_bytes": 78,
+          "reasoning_bytes": 0,
+          "cached_tokens": null,
+          "speculative": {
+            "accepted": 7,
+            "drafted": 8,
+            "rounds": 8
+          }
+        }
+      ]
+    }
+  },
+  "cache_http": {
+    "first": {
+      "status": 200,
+      "usage": {
+        "completion_tokens": 32,
+        "prompt_tokens": 24,
+        "total_tokens": 56
+      },
+      "speculative": {
+        "accepted": 14,
+        "drafted": 16,
+        "rounds": 16
+      },
+      "native": {
+        "rounds": 16,
+        "drafted": 16,
+        "accepted": 14
+      }
+    },
+    "second": {
+      "status": 200,
+      "usage": {
+        "completion_tokens": 32,
+        "prompt_tokens": 68,
+        "total_tokens": 100
+      },
+      "speculative": {
+        "accepted": 9,
+        "drafted": 21,
+        "rounds": 21
+      },
+      "native": {
+        "rounds": 21,
+        "drafted": 21,
+        "accepted": 9
+      }
+    }
+  },
+  "restore": {
+    "hit": "partial",
+    "prefix_tokens": 56,
+    "unpack_ms": 1092.205,
+    "unpack_ok": 1,
+    "last_pack_bytes": 355971103,
+    "ranks": 2
+  },
+  "hygiene": {
+    "original_exit": 1,
+    "phases": [
+      "2026-12-04T08:42:21Z stock smoke",
+      "2026-12-04T08:43:52Z pilot shapes",
+      "2026-12-04T08:44:51Z pilot smoke",
+      "2026-12-04T08:46:34Z pilot cache"
+    ],
+    "initial_restore_failure": "follower MemAvailable 33.4 GiB; recipe minimum 100 GiB",
+    "recovered_at": "2026-12-04T09:12:15Z",
+    "completion": "Mars",
+    "verified_hosts": [
+      "gx10-fa8e.local serving, zero BEAM ranks",
+      "gx10-e25e.local serving, zero BEAM ranks"
+    ],
+    "archive_sha256": "2d3a0b6fa97e5d8d9800d4ce5a6bca2f0c612f6e2a3447bfb5c871f3fd64c390",
+    "recovery_sha256": "b3bbddf896123f3e92d755fefb20a0959f70743aa9ec3622a0b4f9c18c1a291b"
+  }
+}

@@ -6,7 +6,7 @@ base=erllama-tp/k3-serving-20261204; stage="$base/windows/$id"; host0=gx10-fa8e.
 if [[ $mode == prepare ]]; then
   for host in "$host0" "$host1"; do
     ssh "$host" "mkdir -p $base/windows && mkdir $stage && mkdir $stage/beam"
-    COPYFILE_DISABLE=1 tar -czf - -C "$here" stage_quality.py control.py k3_probe.erl launch.sh phase.sh window.sh checks.py cleanup.py README.md \
+    COPYFILE_DISABLE=1 tar -czf - -C "$here" stage_quality.py replay_receipts.py control.py k3_probe.erl launch.sh phase.sh window.sh checks.py cleanup.py README.md \
         -C "$here/fixtures" nv_matched.erl bench_client.py nv_quality.erl compare_rows.py nv_smoke.erl place_http.erl \
         -C "$report/2026-12-03-expert-formats/inputs" rank0.json rank1.json \
         -C "$repo/apps/erllama/test" erllama_tp_mtp_SUITE.erl erllama_tp_mtp_bench.erl erllama_tp_mtp_sched.erl | \

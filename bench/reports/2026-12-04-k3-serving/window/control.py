@@ -164,15 +164,23 @@ def offline(root):
         checks[name.removeprefix("./")] = digest
     for rank in [0, 1]:
         require("plugin.sha256" in checks, "missing replayed plugin identity")
-        for exit_name in (
-            f"stock-r{rank}.exit",
-            f"plugin-r{rank}-l18.exit",
-            f"plugin-r{rank}-l43.exit",
-        ):
-            require(
-                exit_name in checks and (root / exit_name).read_text().strip() == "0",
-                f"failed or missing final exit status {exit_name}",
-            )
+        require(
+            "stock-controller.exit" in checks
+            and (root / "stock-controller.exit").read_text().strip() == "0",
+            "the archived Q4_K controller failed",
+        )
+        guard_name = f"guard-r{rank}.jsonl"
+        require(guard_name in checks, "missing original plugin process monitor")
+        finished = [
+            event["job"]
+            for line in (root / guard_name).read_text().splitlines()
+            if (event := json.loads(line)).get("event") == "finished"
+        ]
+        # The replay guard publishes stdout only after the child exits successfully.
+        require(
+            sorted(finished) == [f"L18-rank{rank}", f"L43-rank{rank}"],
+            "incomplete oracle processes",
+        )
         q4 = f"stock-r{rank}.csv"
         k3 = f"plugin-r{rank}.csv"
         require(

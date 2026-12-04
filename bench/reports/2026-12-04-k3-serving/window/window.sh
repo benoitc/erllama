@@ -4,14 +4,18 @@ id=$1; scope=$2
 [[ $id =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,40}$ && ( $scope == full || $scope == pilot ) ]]
 base=erllama-tp/k3-serving-20261204; stage="$base/windows/$id"; follower=gx10-e25e.local
 [[ $PWD == "$HOME/$stage" ]]; h="$HOME/erllama-tp/ab-v110-20261130/harness"; recipe="$HOME/GLM-5.3-Flash-DGX-Sparks-1104"
+on_host(){
+  if [[ $1 == gx10-fa8e.local ]]; then (cd "$HOME" && bash -c "$2"); else ssh "$@"; fi
+}
 root=$PWD; out=$root/result; test ! -e "$out"; mkdir "$out"; exec >> "$out/window.log" 2>&1
 export K3_WINDOW_ID="k3_$id"
 candidate=$base/runtime; stock=$candidate
 endpoint=http://10.0.11.22:8020
+[[ -d offline ]] || taskset -c 0-3 python3 -I replay_receipts.py
 python3 -I control.py offline offline
 # Require the offline checks to belong to the plugin actually used in this window.
 for host in gx10-fa8e.local "$follower"; do
-   ssh "$host" "cd $stage && sha256sum --quiet -c controller.sha256 && test -s ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so && sha256sum ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so ~/$base/native/liberllama_k3.so && ldd ~/$base/native/liberllama_k3.so | tee /dev/stderr | (! grep 'not found')" > "$out/build-$host.txt"
+   on_host "$host" "cd $stage && sha256sum --quiet -c controller.sha256 && test -s ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so && sha256sum ~/$candidate/_build/test/lib/erllama/priv/erllama_nif.so ~/$base/native/liberllama_k3.so && ldd ~/$base/native/liberllama_k3.so | tee /dev/stderr | (! grep 'not found')" > "$out/build-$host.txt"
 done
 cmp "$out/build-gx10-fa8e.local.txt" "$out/build-$follower.txt"
 read -r plugin _ < offline/plugin.sha256
@@ -23,7 +27,7 @@ for arm in pilot $( [[ $scope == full ]] && echo full || true ); do
 done
 sha256sum "$HOME/erllama-tp/nvfp4-WQRBsc/final-dec03/quality_set.json" | grep -q '^6fa7e227d33c555782ba222a89f061d4299d9a95126ce7316096bca0d75678e0 '
 sha256sum bench_client.py | grep -q '^749d679fab050d28e19954a6e202df33cb8260f9d1af2e9485d351e6421e8b38 '
-for host in gx10-fa8e.local "$follower"; do ssh "$host" 'test -z "$(pgrep -x beam.smp || true)"'; done
+for host in gx10-fa8e.local "$follower"; do on_host "$host" 'test -z "$(pgrep -x beam.smp || true)"'; done
 docker inspect --format '{{json .Config.Cmd}}' glm53-spark > "$out/deployed.json"; python3 -I "$h/deployment.py" deployed "$out/deployed.json"
 probe(){ curl --noproxy '*' -fsS --retry 2 --max-time 60 "$endpoint/v1/chat/completions" -H 'Content-Type: application/json' -d '{"model":"GLM-5.3-Flash","messages":[{"role":"user","content":"Name one planet in one word."}],"temperature":0,"max_tokens":24,"chat_template_kwargs":{"enable_thinking":false}}' > "$1" && python3 -Ic 'import json,sys; assert json.load(open(sys.argv[1]))["choices"][0]["message"]["content"].strip()' "$1"; }
 probe "$out/before.json"; idle=0
@@ -35,9 +39,25 @@ done
 finish(){
   rc=$?;trap - EXIT TERM HUP INT;set +e
   python3 -I "$root/cleanup.py" "$K3_WINDOW_ID" && ssh "$follower" "cd $stage && python3 -I cleanup.py $K3_WINDOW_ID" || rc=1
-  (cd "$recipe" && ./start.sh) > "$out/restore.log" 2>&1 || rc=1
+  # GB10 can release a rank's unified memory after its VM has exited.
+  for ((i=0;i<60;i++)); do
+    ready=1
+    for host in gx10-fa8e.local "$follower"; do
+      on_host "$host" "awk '/^MemAvailable:/ {exit (\$2 < 104857600)}' /proc/meminfo" || ready=0
+    done
+    (( ready )) && break
+    sleep 3
+  done
+  if ! (cd "$recipe" && ./start.sh) > "$out/restore.log" 2>&1; then
+    if grep -Fq '[E_MEMORY]' "$out/restore.log"; then
+      sleep 12
+      (cd "$recipe" && ./start.sh) > "$out/restore-retry.log" 2>&1 || rc=1
+    else
+      rc=1
+    fi
+  fi
   docker inspect --format '{{json .Config.Cmd}}' glm53-spark > "$out/after-cmd.json" && cmp "$out/deployed.json" "$out/after-cmd.json" && probe "$out/after.json" || rc=1
-  for host in gx10-fa8e.local "$follower"; do ssh "$host" 'test -z "$(pgrep -x beam.smp || true)"' || rc=1; done
+  for host in gx10-fa8e.local "$follower"; do on_host "$host" 'test -z "$(pgrep -x beam.smp || true)"' || rc=1; done
   echo "$rc" > "$out/exit";date -u > "$out/ended"
   # Include raw results (and failures), immutable scripts, manifests and offline gates. Exclude live append-only window.log from its own archive.
   dest="erllama-tp/results/k3-serving-$id"; mkdir "$HOME/$dest" || exit 1
@@ -57,7 +77,14 @@ run(){
   python3 -I "$root/control.py" dispatch "$arm" "$phase" "$target" > "$target/dispatch.json"
 }
 run stock smoke; run pilot shapes; run pilot smoke;
-! cmp -s "$out/stock/smoke/cache-key.json" "$out/pilot/smoke/cache-key.json" || { echo "stock and pilot KV cache key collide"; exit 1; }
+python3 -I - "$out" <<'PYKEY'
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+a, b = [json.loads((root / arm / "smoke/cache-key.json").read_bytes()) for arm in ("stock", "pilot")]
+assert all(a[k] == b[k] for k in ("fingerprint", "quant_type")), (a, b)
+assert a["ctx_params_hash"] != b["ctx_params_hash"], "cache namespaces collide"
+PYKEY
 run pilot cache
 [[ $scope == full ]] || exit 0
 for arm in stock full; do
