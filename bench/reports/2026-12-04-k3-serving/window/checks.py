@@ -47,6 +47,7 @@ def http(d):
             )
     return dict(
         repeats=repeats,
+        load_ms=first and first.get("load_ms"),
         first_request_ms=first and first["wall_ms"],
         mean_tps=st.mean(r["tps"] for r in repeats),
         median_tps=st.median(r["tps"] for r in repeats),

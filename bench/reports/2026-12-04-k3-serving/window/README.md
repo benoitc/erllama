@@ -12,7 +12,7 @@ The controller extracts the original Q4_K replay and the plugin oracle receipts 
 
 ## Speed scope
 
-`bash launch.sh run <new-id> speed` answers the throughput question first. After the linked oracles it runs the shape and smoke gates, then the timed Q4_K control and the timed full arm. Each timed arm sends one short request alone and records its wall time in `first.json`, then one warm-up leg and `TRIAL_REPEATS` measured legs (default 5) on the same loaded model. The first request carries the one-time pack load, so no measured leg does.
+`bash launch.sh run <new-id> speed` answers the throughput question first. After the linked oracles it runs the shape and smoke gates, then the timed Q4_K control and the timed full arm. Each timed arm first runs a one-token completion through a direct call, which carries the one-time pack load (`load_ms` in `first.json`). The HTTP listener closes a connection that stays silent for five minutes, so the load must not ride on an HTTP request. The arm then sends one short HTTP request alone (`wall_ms`), one warm-up leg and `TRIAL_REPEATS` measured legs (default 5) on the same loaded model. The smoke gate loads the same way.
 
 - `K3_NATIVE=native-sha2` selects the plugin built with hardware SHA-256. Its digests come from `k4-expected-sha2.json`.
 - `K3_EXTRA_ARMS="timed-busy timed-two"` adds optional full arms after the two decisive ones: scheduler busy-wait on every peer, and two MTP guesses. A failed optional arm is logged and skipped.

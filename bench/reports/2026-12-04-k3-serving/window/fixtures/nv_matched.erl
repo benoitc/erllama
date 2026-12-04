@@ -23,9 +23,15 @@ run() ->
         Base = "python3 -I " ++ Client ++ " " ++ Url ++ " " ++ Id,
         Spec = "{\"speculative\":{\"type\":\"mtp\",\"n_max\":" ++ Guesses ++ "}",
         Command = Base ++ " 4 reasoning_effort '" ++ Spec ++ "}'",
-        %% The first request on a fresh group pays the one-time costs (expert
-        %% pack load, graph capture). Time it alone so no measured leg carries it.
+        %% A fresh group pays one-time costs (expert pack load, graph capture).
+        %% Pay the load through a direct call: the HTTP listener closes a
+        %% connection that stays silent for five minutes. Then time one HTTP
+        %% request alone so no measured leg carries either cost.
         F0 = peer:call(S,?MODULE,reductions,[Ranks]),
+        W0 = erlang:monotonic_time(millisecond),
+        {ok,#{generated:=_}} = peer:call(S,erllama,complete,
+            [maps:get(id,Group),<<"Hello">>,#{response_tokens=>1,speculative=>false}],3600000),
+        LoadMs = erlang:monotonic_time(millisecond) - W0,
         T0 = erlang:monotonic_time(millisecond),
         FirstRaw = peer:call(S,os,cmd,[Base ++ " probe reasoning_effort '" ++ Spec ++ ",\"max_tokens\":16}'"],1800000),
         FirstMs = erlang:monotonic_time(millisecond) - T0,
@@ -36,7 +42,7 @@ run() ->
         [FirstSame,FirstSame] = FirstDelta,
         true = FirstSame>0,
         ok=file:write_file(filename:join(Dir,"first.json"),
-           json:encode(#{wall_ms=>FirstMs,http=>First,rank_reductions=>FirstDelta,pin=>Pin})),
+           json:encode(#{load_ms=>LoadMs,wall_ms=>FirstMs,http=>First,rank_reductions=>FirstDelta,pin=>Pin})),
         lists:foreach(fun(I) ->
             M0 = Suite:mtp_stats(S,Rank0),
             R0 = peer:call(S,?MODULE,reductions,[Ranks]),

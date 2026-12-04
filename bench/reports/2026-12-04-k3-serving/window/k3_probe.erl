@@ -26,9 +26,15 @@ run() ->
         Client = os:getenv("TRIAL_CLIENT"),
         Cmd = "python3 -I " ++ Client ++ " " ++ Url ++ " " ++ Model ++
               " 4 reasoning_effort '{\"speculative\":{\"type\":\"mtp\",\"n_max\":1},\"max_tokens\":16}'",
-        Before = H:mtp_stats(S, R0),
         C0 = peer:call(S,nv_matched,reductions,[Ranks]),
-        Raw = peer:call(S,os,cmd,[Cmd],240000),
+        %% Load the expert packs through a direct call: the HTTP listener
+        %% closes a connection that stays silent for five minutes.
+        W0 = erlang:monotonic_time(millisecond),
+        {ok,#{generated:=_}} = peer:call(S,erllama,complete,
+            [maps:get(id,G),<<"Hello">>,#{response_tokens=>1,speculative=>false}],3600000),
+        save("load",#{wall_ms=>erlang:monotonic_time(millisecond)-W0}),
+        Before = H:mtp_stats(S, R0),
+        Raw = peer:call(S,os,cmd,[Cmd],600000),
         L = json:decode(list_to_binary(Raw)),
         Native = H:diff(H:mtp_stats(S,R0),Before),
         C1 = peer:call(S,nv_matched,reductions,[Ranks]),
