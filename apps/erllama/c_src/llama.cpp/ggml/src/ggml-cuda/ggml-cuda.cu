@@ -5,6 +5,7 @@
 #include "ggml-cuda/allreduce.cuh"
 #include "ggml-cuda/common.cuh"
 #include "ggml-cuda/graph.cuh"
+#include "ggml-cuda/erllama-k3.cuh"
 #include "ggml-cuda/acc.cuh"
 #include "ggml-cuda/add-id.cuh"
 #include "ggml-cuda/arange.cuh"
@@ -995,6 +996,14 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
     std::unique_lock<std::mutex> lock(ggml_cuda_lock);
     ggml_cuda_lock_cv.wait(lock, []{ return ggml_cuda_lock_counter.load(std::memory_order_relaxed) == 0; });
 
+    if (concurrent_stream_context->erllama_k3) {
+        ggml_cuda_set_device(device);
+        if (streams[device][0]) CUDA_CHECK(cudaStreamSynchronize(streams[device][0]));
+#ifdef USE_CUDA_GRAPH
+        cuda_graphs.clear();
+#endif
+        erllama_k3_free(concurrent_stream_context->erllama_k3);
+    }
     if (copy_event != nullptr) {
         CUDA_CHECK(cudaEventDestroy(copy_event));
     }
@@ -2588,6 +2597,7 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
 }
 
 static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
+    if (ggml_erllama_k3_layer(dst) >= 0) return erllama_k3_dispatch(ctx, dst);
     switch (dst->op) {
         case GGML_OP_ARGMAX:
             ggml_cuda_argmax(ctx, dst);
@@ -3328,6 +3338,16 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
                 should_launch_concurrent_events = true;
                 for (const auto & [tensor, event] : stream_ctx.concurrent_events) {
                     should_launch_concurrent_events = should_launch_concurrent_events && event.is_valid();
+                    // Each plugin instance has one mutable scratch area. Keep tagged
+                    // nodes on this backend's primary stream across graph replays.
+                    if (stream_ctx.erllama_k3 && should_launch_concurrent_events) {
+                        for (const auto & item : event.stream_mapping) {
+                            if (item.second != 0 && ggml_erllama_k3_layer(item.first) >= 0) {
+                                should_launch_concurrent_events = false;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
 
@@ -3531,6 +3551,8 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend, 
     ggml_backend_cuda_context * cuda_ctx = (ggml_backend_cuda_context *) backend->context;
 
     ggml_cuda_set_device(cuda_ctx->device);
+
+    if (!erllama_k3_prepare(*cuda_ctx, cgraph)) return GGML_STATUS_FAILED;
 
     bool use_cuda_graph             = false;
     bool cuda_graph_update_required = false;
@@ -4157,6 +4179,7 @@ static ggml_backend_buffer_type_t ggml_backend_cuda_device_get_host_buffer_type(
 
 // TODO: move these functions here
 static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const ggml_tensor * op) {
+    if (ggml_erllama_k3_layer(op) >= 0) return erllama_k3_supported(op);
     ggml_backend_cuda_device_context * dev_ctx = (ggml_backend_cuda_device_context *) dev->context;
 
     // check if all the sources are allocated on this device

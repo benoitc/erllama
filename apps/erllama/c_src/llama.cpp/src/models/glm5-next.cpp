@@ -1,4 +1,8 @@
 #include "models.h"
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
 #include "llama-memory-hybrid-idx.h"
 
 // GLM5-Next (GLM-5.3-Flash): hybrid KDA (linear) + nope MLA with a k-pool DSA indexer,
@@ -67,6 +71,32 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
     const auto nf = nextn_flags(ml);
     const int trunk_flags = nf.trunk;
     const int mtp_flags   = nf.mtp;
+
+    // A companion NextN file has no trunk. Keep its experts and every stock
+    // load untouched even when a split target shares the same rank process.
+    const char * k3_layers = std::getenv("ERLLAMA_K3_LAYERS");
+    const bool k3 = k3_layers && !(trunk_flags & TENSOR_NOT_REQUIRED) && split_mode() == LLAMA_SPLIT_MODE_TENSOR;
+    if (k3) {
+        const float * ratio = tensor_split();
+        const char * id = std::getenv("ERLLAMA_K3_ID");
+        const char * root = std::getenv("ERLLAMA_K3_ROOT");
+        const char * rank = std::getenv("ERLLAMA_K3_RANK");
+        const char * lib = std::getenv("ERLLAMA_K3_PLUGIN");
+        if ((!id || std::strlen(id) != 64 || std::strspn(id, "0123456789abcdef") != 64) ||
+            !root || root[0] != '/' || !lib || lib[0] != '/' || !rank ||
+            (std::strcmp(rank,"0") && std::strcmp(rank,"1")) ||
+            (std::strcmp(k3_layers,"18,43") && std::strcmp(k3_layers,"all")) ||
+            get_split_state_ud.n_devices != 2 || (ratio && ratio[0] != ratio[1]) ||
+            n_gpu_layers() < 45 || n_layer != 45 || n_embd != 4096 || n_expert != 288 ||
+            hparams.n_expert_used() != 8 || hparams.n_layer_dense_lead != 3) {
+            throw std::runtime_error("unsupported ERLLAMA_K3 rank, identity, GLM geometry or split");
+        }
+        std::string recorded;
+        std::ifstream receipt(std::string(root) + (std::strcmp(k3_layers,"all") ? "/pilot.identity" : "/full.identity"));
+        if (!std::getline(receipt, recorded) || recorded != id) {
+            throw std::runtime_error("ERLLAMA_K3 pack identity mismatch");
+        }
+    }
 
     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, 0);
 
@@ -163,9 +193,21 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
             layer.ffn_gate_inp    = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,    "weight", i), {n_embd, n_expert}, flags);
             layer.ffn_exp_probs_b = create_tensor(tn(LLM_TENSOR_FFN_EXP_PROBS_B, "bias",   i), {n_expert}, flags);
 
-            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", i), {  n_embd, n_ff_exp, n_expert}, flags);
+            const bool replace_gate_up = k3 && !is_nextn &&
+                    (!std::strcmp(k3_layers,"all") || i == 18 || i == 43);
+            if (replace_gate_up && (n_ff_exp != 2048 || hparams.swiglu_clamp_exp[i] != 10.0f)) {
+                throw std::runtime_error("unsupported K3 expert width or GLM activation clamp");
+            }
+            if (replace_gate_up) {
+                for (auto role : {LLM_TENSOR_FFN_GATE_EXPS, LLM_TENSOR_FFN_UP_EXPS, LLM_TENSOR_FFN_DOWN_EXPS}) {
+                    const auto * meta = ml.require_tensor_meta(tn(role,"weight",i).str());
+                    if (meta->type != GGML_TYPE_Q4_K) throw std::runtime_error("K3 requires stock Q4_K routed experts");
+                }
+            }
+            const int gate_flags = flags | (replace_gate_up ? TENSOR_SKIP : 0);
+            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", i), {  n_embd, n_ff_exp, n_expert}, gate_flags);
             layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", i), {n_ff_exp,   n_embd, n_expert}, flags);
-            layer.ffn_up_exps   = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS,   "weight", i), {  n_embd, n_ff_exp, n_expert}, flags);
+            layer.ffn_up_exps   = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS,   "weight", i), {  n_embd, n_ff_exp, n_expert}, gate_flags);
 
             layer.ffn_gate_shexp = create_tensor(tn(LLM_TENSOR_FFN_GATE_SHEXP, "weight", i), {n_embd, n_ff_exp * n_expert_shared}, flags);
             layer.ffn_down_shexp = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP, "weight", i), {        n_ff_exp * n_expert_shared, n_embd}, flags);

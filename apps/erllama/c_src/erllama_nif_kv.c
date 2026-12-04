@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef ERLLAMA_LLAMA_TAG
@@ -23,9 +24,14 @@
 ERL_NIF_TERM nif_kv_format(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     (void) argc;
     (void) argv;
-    char buf[128];
-    int n = snprintf(buf, sizeof(buf), "llama.cpp/%s/seq-v%d",
-                     ERLLAMA_LLAMA_TAG, (int) LLAMA_STATE_SEQ_VERSION);
+    char buf[192];
+    const char *layers = getenv("ERLLAMA_K3_LAYERS");
+    const char *id = getenv("ERLLAMA_K3_ID");
+    if (layers && (!id || strlen(id) != 64 || strspn(id, "0123456789abcdef") != 64 ||
+                   (strcmp(layers, "all") && strcmp(layers, "18,43")))) return enif_make_badarg(env);
+    int n = snprintf(buf, sizeof(buf), "llama.cpp/%s/seq-v%d%s%s%s%s",
+                     ERLLAMA_LLAMA_TAG, (int) LLAMA_STATE_SEQ_VERSION, layers ? "/erllama-k3-v1=" : "",
+                     layers ? id : "", layers ? "/layers=" : "", layers ? layers : "");
     if (n < 0 || (size_t) n >= sizeof(buf)) {
         return enif_make_badarg(env);
     }

@@ -1,0 +1,415 @@
+diff --git a/ggml/include/ggml-erllama-k3.h b/ggml/include/ggml-erllama-k3.h
+new file mode 100644
+index 0000000..cd1b355
+--- /dev/null
++++ b/ggml/include/ggml-erllama-k3.h
+@@ -0,0 +1,10 @@
++#pragma once
++#include "ggml.h"
++
++// The custom CPU callback occupies the start of op_params. The last two
++// words survive scheduler copies and distinguish this op from ordinary callbacks.
++#define ERLLAMA_K3_OP_TAG 0x4b335631
++static inline int ggml_erllama_k3_layer(const struct ggml_tensor * t) {
++    return t->op == GGML_OP_CUSTOM && t->op_params[GGML_MAX_OP_PARAMS/4 - 2] == ERLLAMA_K3_OP_TAG
++        ? t->op_params[GGML_MAX_OP_PARAMS/4 - 1] : -1;
++}
+diff --git a/ggml/src/ggml-backend-meta.cpp b/ggml/src/ggml-backend-meta.cpp
+index dc06213..3ffb27c 100644
+--- a/ggml/src/ggml-backend-meta.cpp
++++ b/ggml/src/ggml-backend-meta.cpp
+@@ -1,4 +1,6 @@
+ #include "ggml.h"
++#include "ggml-erllama-k3.h"
++
+ #include "ggml-impl.h"
+ #include "ggml-backend.h"
+ #include "ggml-backend-impl.h"
+@@ -1262,6 +1264,12 @@ static struct ggml_backend_meta_split_state ggml_backend_meta_get_split_state(
+             case GGML_OP_MAP_CUSTOM2:
+             case GGML_OP_MAP_CUSTOM3:
+             case GGML_OP_CUSTOM: {
++                if (ggml_erllama_k3_layer(tensor) >= 0) {
++                    GGML_ASSERT(src_ss[0].axis == GGML_BACKEND_SPLIT_AXIS_0 && src_ss[0].n_segments == 1 &&
++                                src_ss[1].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED && src_ss[2].axis == GGML_BACKEND_SPLIT_AXIS_MIRRORED);
++                    split_state = src_ss[0]; // channel owner is the existing down projection's input axis
++                    break;
++                }
+                 split_state = handle_generic(src_ss, /*scalar_only =*/ true);
+             } break;
+             case GGML_OP_CROSS_ENTROPY_LOSS:
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
+index e40195b..69035a7 100644
+--- a/ggml/src/ggml-cpu/ggml-cpu.cpp
++++ b/ggml/src/ggml-cpu/ggml-cpu.cpp
+@@ -422,7 +422,10 @@ static ggml_backend_buffer_t ggml_backend_cpu_device_buffer_from_host_ptr(ggml_b
+     GGML_UNUSED(max_tensor_size);
+ }
+ 
++#include "ggml-erllama-k3.h"
++
+ static bool ggml_backend_cpu_device_supports_op(ggml_backend_dev_t dev, const struct ggml_tensor * op) {
++    if (ggml_erllama_k3_layer(op) >= 0) return false;
+     const struct ggml_tensor * src0 = op->src[0];
+     const struct ggml_tensor * src1 = op->src[1];
+ 
+diff --git a/ggml/src/ggml-cuda/erllama-k3.cuh b/ggml/src/ggml-cuda/erllama-k3.cuh
+new file mode 100644
+index 0000000..28a9fe1
+--- /dev/null
++++ b/ggml/src/ggml-cuda/erllama-k3.cuh
+@@ -0,0 +1,118 @@
++#pragma once
++#include "ggml-erllama-k3.h"
++
++#if defined(__linux__) && !defined(GGML_USE_HIP) && !defined(GGML_USE_MUSA)
++#include <array>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <dlfcn.h>
++#include <limits>
++#include <memory>
++#include <string>
++
++struct erllama_k3_backend {
++    void * library = nullptr;
++    void * context = nullptr;
++    int rank = -1;
++    std::string root;
++    std::array<bool,45> loaded{};
++    int (*create)(int,int,void **,char *,size_t) = nullptr;
++    int (*load)(void *,int,const char *,char *,size_t) = nullptr;
++    int (*run)(void *,int,int,const float *,size_t,const int32_t *,size_t,float *,size_t,size_t,void *) = nullptr;
++    int (*count)(void *,int,uint64_t *,uint64_t *) = nullptr;
++    void (*destroy)(void *) = nullptr;
++
++    ~erllama_k3_backend() {
++        if (context) destroy(context);
++        if (library) dlclose(library);
++    }
++};
++
++static bool erllama_k3_supported(const ggml_tensor * t) {
++    const auto * a = t->src[0], * x = t->src[1], * ids = t->src[2];
++    const int il = ggml_erllama_k3_layer(t);
++    return il >= 3 && il < 45 && a && x && ids && a->type == GGML_TYPE_Q4_K &&
++        a->ne[0] == t->ne[0] && (a->ne[0] == 2048 || a->ne[0] == 1024) && a->ne[1] == 4096 && a->ne[2] == 288 &&
++        x->type == GGML_TYPE_F32 && x->nb[0] == 4 && x->ne[0] == 4096 && x->ne[1] == 1 && x->ne[2] == t->ne[2] &&
++        ids->type == GGML_TYPE_I32 && ids->nb[0] == 4 && ids->ne[0] == 8 && ids->ne[1] == t->ne[2] &&
++        t->type == GGML_TYPE_F32 && t->nb[0] == 4 && t->ne[1] == 8 && t->ne[2] > 0 && t->ne[2] <= std::numeric_limits<int>::max() && t->ne[3] == 1 && x->nb[2] >= 4096 * sizeof(float) &&
++        ids->nb[1] >= 8 * sizeof(int32_t) && t->nb[1] >= size_t(t->ne[0]) * sizeof(float) &&
++        t->nb[2] >= 7 * t->nb[1] + size_t(t->ne[0]) * sizeof(float);
++}
++
++static bool erllama_k3_open(ggml_backend_cuda_context & ctx) {
++    auto s = std::make_unique<erllama_k3_backend>();
++    const char * plugin = std::getenv("ERLLAMA_K3_PLUGIN"), * root = std::getenv("ERLLAMA_K3_ROOT"), * rank = std::getenv("ERLLAMA_K3_RANK");
++    if (!plugin || !root || !rank || (std::strcmp(rank,"0") && std::strcmp(rank,"1"))) return false;
++    s->library = dlopen(plugin, RTLD_NOW | RTLD_LOCAL);
++    if (!s->library) { GGML_LOG_ERROR("K3 dlopen: %s\n", dlerror()); return false; }
++#define K3_BIND(member) s->member = reinterpret_cast<decltype(s->member)>(dlsym(s->library, "erllama_k3_" #member "_v1")); if (!s->member) return false
++    K3_BIND(create); K3_BIND(load); K3_BIND(run); K3_BIND(count); K3_BIND(destroy);
++#undef K3_BIND
++    s->rank = rank[0] - '0';
++    s->root = root;
++    char error[512]{};
++    if (s->create(ctx.device, s->rank, &s->context, error, sizeof(error)) != 0) {
++        GGML_LOG_ERROR("K3 open device %d rank %d: %s\n", ctx.device, s->rank, error);
++        return false;
++    }
++    ctx.concurrent_stream_context->erllama_k3 = s.release();
++    return true;
++}
++
++static bool erllama_k3_prepare(ggml_backend_cuda_context & ctx, ggml_cgraph * g) {
++    // Pack loading performs allocations and copies. It must precede graph capture.
++    if (!std::getenv("ERLLAMA_K3_LAYERS")) return true;
++    for (int i = 0; i < ggml_graph_n_nodes(g); ++i) {
++        const ggml_tensor * t = ggml_graph_node(g,i);
++        const int il = ggml_erllama_k3_layer(t);
++        if (il < 0) continue;
++        if (!erllama_k3_supported(t) || t->ne[0] != 1024) {
++            GGML_LOG_ERROR("K3 invalid local shape at layer %d\n", il);
++            return false;
++        }
++        if (!ctx.concurrent_stream_context->erllama_k3 && !erllama_k3_open(ctx)) return false;
++        auto & s = *ctx.concurrent_stream_context->erllama_k3;
++        if (s.loaded[il]) continue;
++        char suffix[64], error[512]{};
++        std::snprintf(suffix,sizeof(suffix),"/l%03d/k3/rank%d",il,s.rank);
++        if (s.load(s.context, il, (s.root + suffix).c_str(), error, sizeof(error)) != 0) {
++            GGML_LOG_ERROR("K3 load layer %d rank %d: %s\n", il, s.rank, error);
++            return false;
++        }
++        s.loaded[il] = true;
++    }
++    return true;
++}
++
++static bool erllama_k3_dispatch(ggml_backend_cuda_context & ctx, ggml_tensor * t) {
++    const int il = ggml_erllama_k3_layer(t);
++    if (ctx.curr_stream_no != 0 || !ctx.concurrent_stream_context->erllama_k3 || !ctx.concurrent_stream_context->erllama_k3->loaded[il]) return false;
++    auto & s = *ctx.concurrent_stream_context->erllama_k3;
++    const auto * x = t->src[1], * ids = t->src[2];
++    return s.run(s.context, il, (int)t->ne[2], (const float *)x->data, x->nb[2], (const int32_t *)ids->data,
++                 ids->nb[1], (float *)t->data, t->nb[1], t->nb[2], ctx.stream()) == 0;
++}
++
++static void erllama_k3_free(erllama_k3_backend * raw) {
++    std::unique_ptr<erllama_k3_backend> s(raw);
++    const char * path = std::getenv("ERLLAMA_K3_STATS");
++    FILE * stats = path ? std::fopen(path, "a") : nullptr;
++    if (path && !stats) GGML_LOG_ERROR("K3 could not write probe %s\n", path);
++    if (stats) std::fprintf(stats,"layer,calls,rows,invalid\n");
++    for (int i = 3; i < 45; ++i) if (s->loaded[i]) {
++        uint64_t calls = 0, rows = 0;
++        int invalid = s->count(s->context, i, &calls, &rows);
++        if (invalid) GGML_LOG_ERROR("K3 invalid expert dispatch on rank %d layer %d (%d)\n", s->rank, i, invalid);
++        if (stats) std::fprintf(stats,"%d,%llu,%llu,%d\n", i, (unsigned long long)calls, (unsigned long long)rows, invalid);
++    }
++    if (stats) std::fclose(stats);
++}
++#else
++struct erllama_k3_backend {};
++static bool erllama_k3_supported(const ggml_tensor *) { return false; }
++static bool erllama_k3_prepare(ggml_backend_cuda_context &, ggml_cgraph *) { return true; }
++static bool erllama_k3_dispatch(ggml_backend_cuda_context &, ggml_tensor *) { return false; }
++static void erllama_k3_free(erllama_k3_backend *) {}
++#endif
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index bad91de..3e6d1f8 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -5,6 +5,7 @@
+ #include "ggml-cuda/allreduce.cuh"
+ #include "ggml-cuda/common.cuh"
+ #include "ggml-cuda/graph.cuh"
++#include "ggml-cuda/erllama-k3.cuh"
+ #include "ggml-cuda/acc.cuh"
+ #include "ggml-cuda/add-id.cuh"
+ #include "ggml-cuda/arange.cuh"
+@@ -995,6 +996,14 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+     std::unique_lock<std::mutex> lock(ggml_cuda_lock);
+     ggml_cuda_lock_cv.wait(lock, []{ return ggml_cuda_lock_counter.load(std::memory_order_relaxed) == 0; });
+ 
++    if (concurrent_stream_context->erllama_k3) {
++        ggml_cuda_set_device(device);
++        if (streams[device][0]) CUDA_CHECK(cudaStreamSynchronize(streams[device][0]));
++#ifdef USE_CUDA_GRAPH
++        cuda_graphs.clear();
++#endif
++        erllama_k3_free(concurrent_stream_context->erllama_k3);
++    }
+     if (copy_event != nullptr) {
+         CUDA_CHECK(cudaEventDestroy(copy_event));
+     }
+@@ -2588,6 +2597,7 @@ static void ggml_cuda_op_mul_mat_scale(ggml_backend_cuda_context & ctx, ggml_ten
+ }
+ 
+ static bool ggml_cuda_compute_forward(ggml_backend_cuda_context & ctx, struct ggml_tensor * dst) {
++    if (ggml_erllama_k3_layer(dst) >= 0) return erllama_k3_dispatch(ctx, dst);
+     switch (dst->op) {
+         case GGML_OP_ARGMAX:
+             ggml_cuda_argmax(ctx, dst);
+@@ -3328,6 +3338,16 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+                 should_launch_concurrent_events = true;
+                 for (const auto & [tensor, event] : stream_ctx.concurrent_events) {
+                     should_launch_concurrent_events = should_launch_concurrent_events && event.is_valid();
++                    // Each plugin instance has one mutable scratch area. Keep tagged
++                    // nodes on this backend's primary stream across graph replays.
++                    if (stream_ctx.erllama_k3 && should_launch_concurrent_events) {
++                        for (const auto & item : event.stream_mapping) {
++                            if (item.second != 0 && ggml_erllama_k3_layer(item.first) >= 0) {
++                                should_launch_concurrent_events = false;
++                                break;
++                            }
++                        }
++                    }
+                 }
+             }
+ 
+@@ -3532,6 +3552,8 @@ static enum ggml_status ggml_backend_cuda_graph_compute(ggml_backend_t backend,
+ 
+     ggml_cuda_set_device(cuda_ctx->device);
+ 
++    if (!erllama_k3_prepare(*cuda_ctx, cgraph)) return GGML_STATUS_FAILED;
++
+     bool use_cuda_graph             = false;
+     bool cuda_graph_update_required = false;
+     const void * graph_key = nullptr;
+@@ -4157,6 +4179,7 @@ static ggml_backend_buffer_type_t ggml_backend_cuda_device_get_host_buffer_type(
+ 
+ // TODO: move these functions here
+ static bool ggml_backend_cuda_device_supports_op(ggml_backend_dev_t dev, const ggml_tensor * op) {
++    if (ggml_erllama_k3_layer(op) >= 0) return erllama_k3_supported(op);
+     ggml_backend_cuda_device_context * dev_ctx = (ggml_backend_cuda_device_context *) dev->context;
+ 
+     // check if all the sources are allocated on this device
+diff --git a/ggml/src/ggml-cuda/graph.cuh b/ggml/src/ggml-cuda/graph.cuh
+index bb51ef9..6f8d73b 100644
+--- a/ggml/src/ggml-cuda/graph.cuh
++++ b/ggml/src/ggml-cuda/graph.cuh
+@@ -214,6 +214,7 @@ struct ggml_cuda_concurrent_event {
+ 
+ struct ggml_cuda_stream_context {
+     std::unordered_map<const ggml_tensor *, ggml_cuda_concurrent_event> concurrent_events;
++    struct erllama_k3_backend * erllama_k3 = nullptr;
+ 
+     void reset() {
+         concurrent_events.clear();
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 8de28ed..8966d3a 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -4891,6 +4891,25 @@ int32_t llama_set_adapters_lora(
+         GGML_ASSERT(n_adapters == 0 && "invalid llama_set_adapters_lora call");
+     }
+ 
++    // A gate/up adapter opened against a stock model must not silently lose
++    // its contribution when an application passes it to a K3 context.
++    const llama_model & model = ctx->get_model();
++    if (n_adapters && model.arch == LLM_ARCH_GLM5_NEXT) {
++        for (size_t il = 0; il < model.layers.size(); ++il) {
++            const auto & layer = model.layers[il];
++            if (!layer.ffn_down_exps || layer.ffn_gate_exps || layer.ffn_up_exps || layer.ffn_gate_up_exps) continue;
++            const std::string prefix = "blk." + std::to_string(il) + ".ffn_";
++            for (size_t j = 0; j < n_adapters; ++j) {
++                if (!adapters[j] || scales[j] == 0) continue;
++                const auto & weights = adapters[j]->ab_map;
++                if (weights.count(prefix + "gate_exps.weight") || weights.count(prefix + "up_exps.weight") ||
++                    weights.count(prefix + "gate_up_exps.weight")) {
++                    LLAMA_LOG_ERROR("cannot attach routed gate/up LoRA to K3 at layer %zu\n", il);
++                    return -1;
++                }
++            }
++        }
++    }
+     ctx->set_adapters_lora(adapters, n_adapters, scales);
+ 
+     return 0;
+diff --git a/src/llama-graph.cpp b/src/llama-graph.cpp
+index 8dbc603..d09faaf 100644
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -1,4 +1,6 @@
+ #include "llama-graph.h"
++#include "ggml-erllama-k3.h"
++
+ 
+ #include "llama-impl.h"
+ #include "llama-model.h"
+@@ -2596,7 +2598,10 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+     ggml_build_forward_expand(gf, cur);
+ 
+     // the experts of host-resident layers may be read from the MoE cache (see llama_moe_cache::build_lookup)
+-    const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
++    // Only the K3 GLM loader leaves both routed inputs empty while retaining down.
++    const bool k3 = arch == LLM_ARCH_GLM5_NEXT && il >= 3 && il < 45 && down_exps &&
++                    !gate_up_exps && !up_exps && !gate_exps;
++    const llama_moe_cache_lookup cache = moe_cache == nullptr || k3 ? llama_moe_cache_lookup{} :
+         moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
+ 
+     cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);
+@@ -2610,7 +2615,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+ 
+     // the experts selected by mm_ids, up to the down projection, from the MoE cache if cached
+     // ids are the selected experts, for the biases and scales
+-    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
++    auto build_gate_up = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
+         ggml_tensor * up = nullptr;
+ 
+         if (gate_up_exps) {
+@@ -2736,6 +2741,22 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
+                 GGML_ABORT("fatal error");
+         }
+ 
++        return cur;
++    };
++
++    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
++        if (k3) {
++            GGML_ASSERT(!up_exps && !gate_exps && !gate_up_exps && !mm_ids && down_exps);
++            ggml_tensor * args[] = { down_exps, cur, ids };
++            cur = ggml_custom_4d(ctx0, GGML_TYPE_F32, down_exps->ne[0], ids->ne[0], ids->ne[1], 1, args, 3,
++                [](ggml_tensor *, int, int, void *) { GGML_ABORT("K3 requires the CUDA backend"); }, 1, nullptr);
++            cur->op_params[GGML_MAX_OP_PARAMS/4 - 2] = ERLLAMA_K3_OP_TAG;
++            cur->op_params[GGML_MAX_OP_PARAMS/4 - 1] = il;
++            cb(cur, "ffn_moe_k3_gate_up", il);
++        } else {
++            cur = build_gate_up(cur, ids, mm_ids, cached);
++        }
++
+         // TODO: this graph-level rescaling should only be applied when the corresponding backend does not support
+         //       ggml_prec_set_src(experts, GGML_PREC_BF16, 1);
+         //       the amax op cannot be split across devices, so these architectures are denied -sm tensor [TAG_MOE_AMAX_SCALE]
+diff --git a/src/models/glm5-next.cpp b/src/models/glm5-next.cpp
+index 1d8c8d7..daa5eae 100644
+--- a/src/models/glm5-next.cpp
++++ b/src/models/glm5-next.cpp
+@@ -1,4 +1,8 @@
+ #include "models.h"
++#include <cstdlib>
++#include <cstring>
++#include <fstream>
++#include <stdexcept>
+ #include "llama-memory-hybrid-idx.h"
+ 
+ // GLM5-Next (GLM-5.3-Flash): hybrid KDA (linear) + nope MLA with a k-pool DSA indexer,
+@@ -68,6 +72,32 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
+     const int trunk_flags = nf.trunk;
+     const int mtp_flags   = nf.mtp;
+ 
++    // A companion NextN file has no trunk. Keep its experts and every stock
++    // load untouched even when a split target shares the same rank process.
++    const char * k3_layers = std::getenv("ERLLAMA_K3_LAYERS");
++    const bool k3 = k3_layers && !(trunk_flags & TENSOR_NOT_REQUIRED) && split_mode() == LLAMA_SPLIT_MODE_TENSOR;
++    if (k3) {
++        const float * ratio = tensor_split();
++        const char * id = std::getenv("ERLLAMA_K3_ID");
++        const char * root = std::getenv("ERLLAMA_K3_ROOT");
++        const char * rank = std::getenv("ERLLAMA_K3_RANK");
++        const char * lib = std::getenv("ERLLAMA_K3_PLUGIN");
++        if ((!id || std::strlen(id) != 64 || std::strspn(id, "0123456789abcdef") != 64) ||
++            !root || root[0] != '/' || !lib || lib[0] != '/' || !rank ||
++            (std::strcmp(rank,"0") && std::strcmp(rank,"1")) ||
++            (std::strcmp(k3_layers,"18,43") && std::strcmp(k3_layers,"all")) ||
++            get_split_state_ud.n_devices != 2 || (ratio && ratio[0] != ratio[1]) ||
++            n_gpu_layers() < 45 || n_layer != 45 || n_embd != 4096 || n_expert != 288 ||
++            hparams.n_expert_used() != 8 || hparams.n_layer_dense_lead != 3) {
++            throw std::runtime_error("unsupported ERLLAMA_K3 rank, identity, GLM geometry or split");
++        }
++        std::string recorded;
++        std::ifstream receipt(std::string(root) + (std::strcmp(k3_layers,"all") ? "/pilot.identity" : "/full.identity"));
++        if (!std::getline(receipt, recorded) || recorded != id) {
++            throw std::runtime_error("ERLLAMA_K3 pack identity mismatch");
++        }
++    }
++
+     tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, 0);
+ 
+     output_norm = create_tensor(tn(LLM_TENSOR_OUTPUT_NORM, "weight"), {n_embd}, 0);
+@@ -163,9 +193,21 @@ void llama_model_glm5_next::load_arch_tensors(llama_model_loader & ml) {
+             layer.ffn_gate_inp    = create_tensor(tn(LLM_TENSOR_FFN_GATE_INP,    "weight", i), {n_embd, n_expert}, flags);
+             layer.ffn_exp_probs_b = create_tensor(tn(LLM_TENSOR_FFN_EXP_PROBS_B, "bias",   i), {n_expert}, flags);
+ 
+-            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", i), {  n_embd, n_ff_exp, n_expert}, flags);
++            const bool replace_gate_up = k3 && !is_nextn &&
++                    (!std::strcmp(k3_layers,"all") || i == 18 || i == 43);
++            if (replace_gate_up && (n_ff_exp != 2048 || hparams.swiglu_clamp_exp[i] != 10.0f)) {
++                throw std::runtime_error("unsupported K3 expert width or GLM activation clamp");
++            }
++            if (replace_gate_up) {
++                for (auto role : {LLM_TENSOR_FFN_GATE_EXPS, LLM_TENSOR_FFN_UP_EXPS, LLM_TENSOR_FFN_DOWN_EXPS}) {
++                    const auto * meta = ml.require_tensor_meta(tn(role,"weight",i).str());
++                    if (meta->type != GGML_TYPE_Q4_K) throw std::runtime_error("K3 requires stock Q4_K routed experts");
++                }
++            }
++            const int gate_flags = flags | (replace_gate_up ? TENSOR_SKIP : 0);
++            layer.ffn_gate_exps = create_tensor(tn(LLM_TENSOR_FFN_GATE_EXPS, "weight", i), {  n_embd, n_ff_exp, n_expert}, gate_flags);
+             layer.ffn_down_exps = create_tensor(tn(LLM_TENSOR_FFN_DOWN_EXPS, "weight", i), {n_ff_exp,   n_embd, n_expert}, flags);
+-            layer.ffn_up_exps   = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS,   "weight", i), {  n_embd, n_ff_exp, n_expert}, flags);
++            layer.ffn_up_exps   = create_tensor(tn(LLM_TENSOR_FFN_UP_EXPS,   "weight", i), {  n_embd, n_ff_exp, n_expert}, gate_flags);
+ 
+             layer.ffn_gate_shexp = create_tensor(tn(LLM_TENSOR_FFN_GATE_SHEXP, "weight", i), {n_embd, n_ff_exp * n_expert_shared}, flags);
+             layer.ffn_down_shexp = create_tensor(tn(LLM_TENSOR_FFN_DOWN_SHEXP, "weight", i), {        n_ff_exp * n_expert_shared, n_embd}, flags);

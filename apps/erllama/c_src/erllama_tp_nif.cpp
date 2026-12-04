@@ -27,6 +27,7 @@
 #include <time.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <new>
 #include <string>
 #include <vector>
@@ -1014,6 +1015,12 @@ extern "C" int erllama_tp_model_devices(ErlNifEnv *env, ERL_NIF_TERM term, ggml_
         return -1;
     }
     pthread_mutex_lock(&r->mu);
+    const char *slot = std::getenv("ERLLAMA_K3_RANK");
+    if (std::getenv("ERLLAMA_K3_LAYERS") && (!slot || r->world != 2 ||
+        slot[0] != '0' + r->rank || slot[1] != '\0')) {
+        pthread_mutex_unlock(&r->mu);
+        return -1;
+    }
     if (!r->comm || (size_t) r->world + 1 > cap) {
         pthread_mutex_unlock(&r->mu);
         return -1;

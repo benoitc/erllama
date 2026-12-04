@@ -4891,6 +4891,25 @@ int32_t llama_set_adapters_lora(
         GGML_ASSERT(n_adapters == 0 && "invalid llama_set_adapters_lora call");
     }
 
+    // A gate/up adapter opened against a stock model must not silently lose
+    // its contribution when an application passes it to a K3 context.
+    const llama_model & model = ctx->get_model();
+    if (n_adapters && model.arch == LLM_ARCH_GLM5_NEXT) {
+        for (size_t il = 0; il < model.layers.size(); ++il) {
+            const auto & layer = model.layers[il];
+            if (!layer.ffn_down_exps || layer.ffn_gate_exps || layer.ffn_up_exps || layer.ffn_gate_up_exps) continue;
+            const std::string prefix = "blk." + std::to_string(il) + ".ffn_";
+            for (size_t j = 0; j < n_adapters; ++j) {
+                if (!adapters[j] || scales[j] == 0) continue;
+                const auto & weights = adapters[j]->ab_map;
+                if (weights.count(prefix + "gate_exps.weight") || weights.count(prefix + "up_exps.weight") ||
+                    weights.count(prefix + "gate_up_exps.weight")) {
+                    LLAMA_LOG_ERROR("cannot attach routed gate/up LoRA to K3 at layer %zu\n", il);
+                    return -1;
+                }
+            }
+        }
+    }
     ctx->set_adapters_lora(adapters, n_adapters, scales);
 
     return 0;

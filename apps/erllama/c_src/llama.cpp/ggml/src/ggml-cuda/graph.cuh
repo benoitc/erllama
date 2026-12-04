@@ -214,6 +214,7 @@ struct ggml_cuda_concurrent_event {
 
 struct ggml_cuda_stream_context {
     std::unordered_map<const ggml_tensor *, ggml_cuda_concurrent_event> concurrent_events;
+    struct erllama_k3_backend * erllama_k3 = nullptr;
 
     void reset() {
         concurrent_events.clear();

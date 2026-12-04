@@ -1,0 +1,39 @@
+{
+  "gr8_git": "ccce11ed1de7c58e2bf24b2fe61994d6a58219b2",
+  "nvcc": "13.0.88",
+  "arch": "sm_121a",
+  "bounded_cpu": "0,1",
+  "compiled_on": "gx10-fa8e.local",
+  "same_hash_verified_on": [
+    "gx10-fa8e.local",
+    "gx10-e25e.local"
+  ],
+  "library_sha256": "6eef86d5e376c810abcf0f283a9de3fa82168cc0caacd7b3c9f5e7067358c058",
+  "oracle_sha256": "6c54389dffc0f99f9a7913c6393a7d64c5f6827914ee24911bccdb777d90a6a9",
+  "missing_runtime_dependencies": [],
+  "gpu_run": false,
+  "fixture_sha256": {
+    "rank0": {
+      "call-141.ref": "468820bef291d26e1283c0c4c5c9ec7c2d0342ea355c02b536f6228efb88d45d",
+      "call-166.ref": "872b06e97d45487c72f5eb1962976629898449f8cc01fabdf8bdb0e34599a9b3",
+      "input-0141.f32le": "18541bb8a0709009c862c2454fa60028d55c7bfb2e99eac32d4d6d2650e1202e",
+      "input-0141.routes.i32le": "64cefbaa61fbd082e04caade71030fa824772c32bb96f3bd328c4319f651a5d1",
+      "input-0166.f32le": "b5d4bbcfd7265172f7da2740caf0cdbaff327f674832c4e1e346fba9d7ed3d65",
+      "input-0166.routes.i32le": "8fca549d4979b9b71fa7b123fb4b343cc600973a8fb9bfed96eb2f619a6ba938"
+    },
+    "rank1": {
+      "call-141.ref": "29f276d00fd976c081b31e5d02bb3b13f802e8f6fcc99b68b484d9578210031c",
+      "call-166.ref": "760c3eccc57599ed40f7358c6d0329df3cb0ac80b1cd793afd278443e0e1b891",
+      "input-0141.f32le": "18541bb8a0709009c862c2454fa60028d55c7bfb2e99eac32d4d6d2650e1202e",
+      "input-0141.routes.i32le": "64cefbaa61fbd082e04caade71030fa824772c32bb96f3bd328c4319f651a5d1",
+      "input-0166.f32le": "b5d4bbcfd7265172f7da2740caf0cdbaff327f674832c4e1e346fba9d7ed3d65",
+      "input-0166.routes.i32le": "8fca549d4979b9b71fa7b123fb4b343cc600973a8fb9bfed96eb2f619a6ba938"
+    }
+  },
+  "sources": {
+    "erllama_k3.cu": "9611a5f4e8d447e57c3c1b61f3b6445ef1075af6de79cd7f05743f9ff3a3e62a",
+    "erllama_k3.h": "6aeda79bb9882e09de6ca202143b102e8789d1cadc3a93e8fe86b9a6f690077a",
+    "oracle.cpp": "3039a4dd0c194f96e7dc41eb59ae501c0b834aeaaec179b8b21fb7d0e09e85e2",
+    "build.sh": "5cdf7bf3984e82c94cc6dba64489cd91f8747dd9d3fbf9985dac0283f2181f70"
+  }
+}

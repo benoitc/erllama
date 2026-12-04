@@ -1,4 +1,6 @@
 #include "llama-graph.h"
+#include "ggml-erllama-k3.h"
+
 
 #include "llama-impl.h"
 #include "llama-model.h"
@@ -2596,7 +2598,10 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
     ggml_build_forward_expand(gf, cur);
 
     // the experts of host-resident layers may be read from the MoE cache (see llama_moe_cache::build_lookup)
-    const llama_moe_cache_lookup cache = moe_cache == nullptr ? llama_moe_cache_lookup{} :
+    // Only the K3 GLM loader leaves both routed inputs empty while retaining down.
+    const bool k3 = arch == LLM_ARCH_GLM5_NEXT && il >= 3 && il < 45 && down_exps &&
+                    !gate_up_exps && !up_exps && !gate_exps;
+    const llama_moe_cache_lookup cache = moe_cache == nullptr || k3 ? llama_moe_cache_lookup{} :
         moe_cache->build_lookup(*this, { il, up_exps, gate_exps, down_exps, gate_up_exps, weight_before_ffn }, selected_experts);
 
     cur = ggml_reshape_3d(ctx0, cur, n_embd, 1, n_tokens);
@@ -2610,7 +2615,7 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
 
     // the experts selected by mm_ids, up to the down projection, from the MoE cache if cached
     // ids are the selected experts, for the biases and scales
-    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
+    auto build_gate_up = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
         ggml_tensor * up = nullptr;
 
         if (gate_up_exps) {
@@ -2734,6 +2739,22 @@ ggml_tensor * llm_graph_context::build_moe_ffn(
                 } break;
             default:
                 GGML_ABORT("fatal error");
+        }
+
+        return cur;
+    };
+
+    auto build_experts = [&](ggml_tensor * cur, ggml_tensor * ids, ggml_tensor * mm_ids, bool cached) {
+        if (k3) {
+            GGML_ASSERT(!up_exps && !gate_exps && !gate_up_exps && !mm_ids && down_exps);
+            ggml_tensor * args[] = { down_exps, cur, ids };
+            cur = ggml_custom_4d(ctx0, GGML_TYPE_F32, down_exps->ne[0], ids->ne[0], ids->ne[1], 1, args, 3,
+                [](ggml_tensor *, int, int, void *) { GGML_ABORT("K3 requires the CUDA backend"); }, 1, nullptr);
+            cur->op_params[GGML_MAX_OP_PARAMS/4 - 2] = ERLLAMA_K3_OP_TAG;
+            cur->op_params[GGML_MAX_OP_PARAMS/4 - 1] = il;
+            cb(cur, "ffn_moe_k3_gate_up", il);
+        } else {
+            cur = build_gate_up(cur, ids, mm_ids, cached);
         }
 
         // TODO: this graph-level rescaling should only be applied when the corresponding backend does not support

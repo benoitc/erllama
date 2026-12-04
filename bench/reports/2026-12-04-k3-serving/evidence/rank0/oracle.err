@@ -1,0 +1,14 @@
+Traceback (most recent call last):
+  File "/home/benoitc/erllama-tp/k3-cap-z2IGxQ/resident_guard.py", line 238, in <module>
+    print(driver_free())
+          ^^^^^^^^^^^^^
+  File "/home/benoitc/erllama-tp/k3-cap-z2IGxQ/resident_guard.py", line 76, in driver_free
+    raise ValueError(f"cudaMemGetInfo returned {rc}")
+ValueError: cudaMemGetInfo returned 2
+Traceback (most recent call last):
+  File "/home/benoitc/erllama-tp/k3-cap-z2IGxQ/resident_guard.py", line 238, in <module>
+    print(driver_free())
+          ^^^^^^^^^^^^^
+  File "/home/benoitc/erllama-tp/k3-cap-z2IGxQ/resident_guard.py", line 76, in driver_free
+    raise ValueError(f"cudaMemGetInfo returned {rc}")
+ValueError: cudaMemGetInfo returned 2
