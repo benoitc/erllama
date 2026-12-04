@@ -1,0 +1,206 @@
+engine,rank,rounds,operation,grid,kernel,calls_per_round,ms_per_round
+erllama,0,14,gated_delta_net_cuda,32x4x8,"void gated_delta_net_cuda<(int)128, (bool)1, (bool)0, (bool)1, (int)4>(const float *, const float *, const float *, const float *, const float *, const float *, float *, float *, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, float, long, int, gdn_replay_args)",34.000000,1.494242
+erllama,0,14,k_get_rows_float_vec,4x512x1,"void k_get_rows_float_vec<float>(const T1 *, const int *, T1 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",34.000000,1.423568
+erllama,0,14,mul_mat_f,9x1x1,"void mul_mat_f<float, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",42.000000,1.327397
+erllama,0,14,mul_mat_f,4x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",79.000000,1.220404
+erllama,0,14,cutlass::Kernel2,1x1x47,void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_align4>(T1::Params),90.000000,1.010229
+erllama,0,14,mul_mat_f,128x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)6>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.630727
+erllama,0,14,dsv4_hc_post_f32,512x1x1,"void dsv4_hc_post_f32<(bool)1, (bool)0>(const float *, const float *, const float *, const float *, float *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, float, float)",90.000000,0.604386
+erllama,0,14,k_get_rows_float,4x48x1,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",68.000000,0.530976
+erllama,0,14,mul_mat_f,128x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)1>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",68.000000,0.511376
+erllama,0,14,cpy_scalar_transpose,128x1x1,"void cpy_scalar_transpose<float>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",102.000000,0.510802
+erllama,0,14,mul_mat_f,16x32x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)2>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.471058
+erllama,0,14,k_get_rows_float,3x16x4,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",102.000000,0.432432
+erllama,0,14,mul_mat_f,8x32x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)4>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.429082
+erllama,0,14,unary_op_kernel/op_sigmoid,1x1x1,"void unary_op_kernel<&op_sigmoid, float>(const T2 *, T2 *, int)",214.000000,0.402539
+erllama,0,14,k_get_rows_float_vec,4x72x1,"void k_get_rows_float_vec<float>(const T1 *, const int *, T1 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",34.000000,0.401470
+erllama,0,14,k_bin_bcast/op_add,1x1x1,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",180.000000,0.380688
+erllama,0,14,k_bin_bcast/op_mul,1x1x1,"void k_bin_bcast<&op_mul, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",180.000000,0.355762
+erllama,0,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)1024, (int)4, (bool)1, (bool)0, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",90.000000,0.342075
+erllama,0,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)1024, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",91.000000,0.341515
+erllama,0,14,flash_attn_ext_f16,48x1x1,"void flash_attn_ext_f16<(int)512, (int)512, (int)8, (int)8, (bool)0, (bool)0, (bool)0, (ggml_type)1, (ggml_type)1>(const float2 *, const char *, const char *, const __half *, const float *, const int *, const int *, float *, float2 *, float, float, float, float, unsigned int, float, int, uint3, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, long, long)",11.000000,0.328656
+erllama,0,14,scale_f32,1x1x1,"void scale_f32<float>(const T1 *, T1 *, float, float, unsigned int, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)",191.000000,0.310885
+erllama,0,14,mul_mat_f,4x1x1,"void mul_mat_f<float, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.307433
+erllama,0,14,memcpy-8,,memcpy-8,283.000000,0.299070
+erllama,0,14,k_get_rows_float,4x96x1,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",34.000000,0.278210
+erllama,0,14,mul_mat_f,1x1x1,"void mul_mat_f<float, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.255815
+erllama,0,14,mul_mat_f,16x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.250145
+erllama,0,14,dsv4_hc_comb_f32,1x1x1,"dsv4_hc_comb_f32(const float *, const float *, const float *, float *, long, long, long, long, long, long, long, long, float, int)",90.000000,0.247669
+erllama,0,14,dsv4_hc_pre_f32,128x1x1,"void dsv4_hc_pre_f32<(bool)0>(const float *, const float *, float *, long, long, long, long, long, long, long, long, long, long, long, float)",90.000000,0.241538
+erllama,0,14,mul_mat_vec_f,32x1x1,"void mul_mat_vec_f<__nv_bfloat16, float, (int)8, (int)256, (bool)0, (bool)0>(const T1 *, const float *, const int *, ggml_cuda_mm_fusion_args_device, float *, int, uint3, int, int, int, uint3, int, int, int, uint3, int, int, int, int)",34.000000,0.229977
+erllama,0,14,concat_cont,320x1x1,"void concat_cont<unsigned int, (int)1>(const T1 *, const T1 *, T1 *, long, long, long, long, long, long)",102.000000,0.218137
+erllama,0,14,ssm_conv_f32,4x32x1,"void ssm_conv_f32<(bool)0, (unsigned long)128, (unsigned long)4>(const float *, const float *, const float *, int, int, int, int, float *, int, int, int, long)",102.000000,0.211739
+erllama,0,14,cublasLt::splitKreduce_kernel,1x1x1,"void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, float, float, float, float, (bool)0, float, float, float, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)",90.000000,0.205243
+erllama,0,14,moe_weighted_reduction_f32,8x16x1,"moe_weighted_reduction_f32(const float *, const float *, const float *, float *, long, int)",42.000000,0.195591
+erllama,0,14,topk_moe_cuda,1x1x1,"void topk_moe_cuda<(int)288, (bool)1>(const float *, float *, int *, float *, int, int, float, float, topk_moe_config)",42.000000,0.180651
+erllama,0,14,unary_op_kernel/op_silu,128x1x1,"void unary_op_kernel<&op_silu, float>(const T2 *, T2 *, int)",102.000000,0.179461
+erllama,0,14,scale_f32,128x1x1,"void scale_f32<float>(const T1 *, T1 *, float, float, unsigned int, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)",69.000000,0.147378
+erllama,0,14,convert_unary_cont_vec4,32x1x1,"void convert_unary_cont_vec4<float, __nv_bfloat16>(const void *, T2 *, long)",90.000000,0.142759
+erllama,0,14,lightning_indexer_kernel_vec,2x8x1,"void lightning_indexer_kernel_vec<(int)8, (int)64, (long)128, (long)32, (ggml_type)0>(const float *, const char *, const float *, const __half *, float *, long, long, long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, long)",11.000000,0.130256
+erllama,0,14,rms_norm_f32,32x2x4,"void rms_norm_f32<float, (int)32, (int)1, (bool)1, (bool)0, (bool)0, (bool)1, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",68.000000,0.127118
+erllama,0,14,rms_norm_f32,32x8x1,"void rms_norm_f32<float, (int)32, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",34.000000,0.094846
+erllama,0,14,k_bin_bcast/op_mul,1x16x8,"void k_bin_bcast<&op_mul, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",34.000000,0.087365
+erllama,0,14,convert_unary_cont_vec4,32x1x1,"void convert_unary_cont_vec4<__nv_bfloat16, float>(const void *, T2 *, long)",90.000000,0.083904
+erllama,0,14,k_argsort_f32_i32,8x1x1,"void k_argsort_f32_i32<(ggml_sort_order)1>(const float *, int *, int, int)",11.000000,0.082644
+erllama,0,14,k_bin_bcast/op_add,16x8x1,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",37.000000,0.080160
+erllama,0,14,unary_op_kernel/op_sigmoid,128x1x1,"void unary_op_kernel<&op_sigmoid, float>(const T2 *, T2 *, int)",34.000000,0.078119
+erllama,0,14,flash_attn_stream_k_fixup_uniform,4x8x8,"void flash_attn_stream_k_fixup_uniform<(int)512, (int)8, (int)8>(float *, const float2 *, int, int, int, int, int, int, uint3, uint3, uint3)",11.000000,0.068702
+erllama,0,14,k_bin_bcast/op_add,128x1x1,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",42.000000,0.066242
+erllama,0,14,cpy_scalar_transpose,4x1x1,"void cpy_scalar_transpose<float>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",11.000000,0.064761
+erllama,0,14,quantize_mmq_q8_1,8x8x1,"void quantize_mmq_q8_1<(mmq_q8_1_ds_layout)1, (bool)1>(const float *, const int *, void *, long, long, long, long, long, int, int, int)",42.000000,0.063936
+erllama,0,14,mm_ids_helper,288x1x1,"void mm_ids_helper<(int)8>(const int *, int *, int *, ggml_cuda_mm_id_tile_spec *, int, int, int, uint3, int, int, bool, int)",42.000000,0.053760
+erllama,0,14,cpy_scalar,4x1x1,"void cpy_scalar<&cpy_1_scalar<float, float>>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",34.000000,0.051872
+erllama,0,14,quantize_q8_1,4x8x1,"quantize_q8_1(const float *, void *, long, long, long, long, long, unsigned int, uint3)",42.000000,0.049831
+erllama,0,14,k_bin_bcast/op_add,1x2x6,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",11.000000,0.049712
+erllama,0,14,k_get_rows_float,24x1x1,"void k_get_rows_float<__half, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",11.000000,0.043600
+erllama,0,14,k_set_rows,16x1x1,"void k_set_rows<float, long, __half>(const T1 *, const T2 *, T3 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, uint3, uint3, uint3)",11.000000,0.041429
+erllama,0,14,swiglu_clamp_kernel,32x1x1,"void swiglu_clamp_kernel<float>(const T1 *, const T1 *, T1 *, long, long, long, long, float)",42.000000,0.038798
+erllama,0,14,k_set_rows,12x1x1,"void k_set_rows<float, long, __half>(const T1 *, const T2 *, T3 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, uint3, uint3, uint3)",11.000000,0.037061
+erllama,0,14,unary_gated_op_kernel/op_sigmoid,128x1x1,"void unary_gated_op_kernel<&op_sigmoid, float>(const T2 *, const T2 *, T2 *, long, long, long, long)",34.000000,0.036206
+erllama,0,14,top_k_mask_kernel,8x1x1,"void top_k_mask_kernel<__half>(const T1 *, const int *, const float *, const int *, const int *, T1 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, bool)",11.000000,0.036133
+erllama,0,14,cpy_scalar,1024x1x1,"void cpy_scalar<&cpy_1_scalar<float, float>>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",11.000000,0.030149
+erllama,0,14,norm_f32,8x1x1,"void norm_f32<(int)256, (bool)1, (bool)1>(const float *, float *, int, int, int, long, long, long, float, const float *, const float *)",11.000000,0.025269
+erllama,0,14,quantize_q8_1,6x8x1,"quantize_q8_1(const float *, void *, long, long, long, long, long, unsigned int, uint3)",11.000000,0.022311
+erllama,0,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)512, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",11.000000,0.021838
+erllama,0,14,k_get_rows_float,128x1x1,"void k_get_rows_float<__half, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",11.000000,0.020050
+erllama,0,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)128, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",11.000000,0.019723
+erllama,0,14,reduce_rows_f32,768x1x1,"void reduce_rows_f32<(bool)0>(const float *, float *, int)",11.000000,0.019492
+erllama,0,14,soft_max_f32,768x1x1,"void soft_max_f32<(bool)1, (int)0, (int)0, float>(const float *, const T4 *, const float *, float *, soft_max_params)",11.000000,0.017403
+erllama,0,14,k_bin_bcast/op_mul,12x1x1,"void k_bin_bcast<&op_mul, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",11.000000,0.016949
+erllama,0,14,concat_cont,12x1x1,"void concat_cont<unsigned int, (int)0>(const T1 *, const T1 *, T1 *, long, long, long, long, long, long)",11.000000,0.016304
+erllama,0,14,cpy_scalar,48x1x1,"void cpy_scalar<&cpy_1_scalar<float, float>>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",11.000000,0.016101
+erllama,0,14,k_set_rows,3x1x1,"void k_set_rows<float, long, __half>(const T1 *, const T2 *, T3 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, uint3, uint3, uint3)",11.000000,0.013472
+erllama,0,14,concat_cont,8x1x1,"void concat_cont<unsigned int, (int)0>(const T1 *, const T1 *, T1 *, long, long, long, long, long, long)",11.000000,0.011435
+erllama,0,14,fill_kernel,4x1x1,"void fill_kernel<float>(T1 *, long, T1)",11.000000,0.009158
+erllama,0,14,swiglu_clamp_kernel,192x1x1,"void swiglu_clamp_kernel<float>(const T1 *, const T1 *, T1 *, long, long, long, long, float)",3.000000,0.009138
+erllama,0,14,fill_kernel,2x1x1,"void fill_kernel<__half>(T1 *, long, T1)",11.000000,0.008503
+erllama,0,14,k_get_rows_float,8x16x1,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",1.000000,0.007746
+erllama,0,14,k_bin_bcast/op_repeat,16x4x8,"void k_bin_bcast<&op_repeat, float, float, float, >(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",1.000000,0.006011
+erllama,1,14,gated_delta_net_cuda,32x4x8,"void gated_delta_net_cuda<(int)128, (bool)1, (bool)0, (bool)1, (int)4>(const float *, const float *, const float *, const float *, const float *, const float *, float *, float *, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, float, long, int, gdn_replay_args)",34.000000,1.477195
+erllama,1,14,k_get_rows_float_vec,4x512x1,"void k_get_rows_float_vec<float>(const T1 *, const int *, T1 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",34.000000,1.476375
+erllama,1,14,mul_mat_f,9x1x1,"void mul_mat_f<float, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",42.000000,1.371163
+erllama,1,14,mul_mat_f,4x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",79.000000,1.244117
+erllama,1,14,cutlass::Kernel2,1x1x47,void cutlass::Kernel2<cutlass_80_tensorop_s1688gemm_64x64_16x6_tn_align4>(T1::Params),90.000000,1.042219
+erllama,1,14,mul_mat_f,128x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)6>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.642798
+erllama,1,14,k_get_rows_float,4x48x1,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",68.000000,0.631486
+erllama,1,14,dsv4_hc_post_f32,512x1x1,"void dsv4_hc_post_f32<(bool)1, (bool)0>(const float *, const float *, const float *, const float *, float *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, float, float)",90.000000,0.611301
+erllama,1,14,cpy_scalar_transpose,128x1x1,"void cpy_scalar_transpose<float>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",102.000000,0.533825
+erllama,1,14,mul_mat_f,128x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)1>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",68.000000,0.504608
+erllama,1,14,mul_mat_f,16x32x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)2>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.485991
+erllama,1,14,k_get_rows_float,3x16x4,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",102.000000,0.439456
+erllama,1,14,mul_mat_f,8x32x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)4>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.430390
+erllama,1,14,unary_op_kernel/op_sigmoid,1x1x1,"void unary_op_kernel<&op_sigmoid, float>(const T2 *, T2 *, int)",214.000000,0.410617
+erllama,1,14,k_get_rows_float_vec,4x72x1,"void k_get_rows_float_vec<float>(const T1 *, const int *, T1 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",34.000000,0.406768
+erllama,1,14,k_bin_bcast/op_add,1x1x1,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",180.000000,0.389536
+erllama,1,14,k_bin_bcast/op_mul,1x1x1,"void k_bin_bcast<&op_mul, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",180.000000,0.359410
+erllama,1,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)1024, (int)4, (bool)1, (bool)0, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",90.000000,0.350251
+erllama,1,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)1024, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",91.000000,0.348706
+erllama,1,14,flash_attn_ext_f16,48x1x1,"void flash_attn_ext_f16<(int)512, (int)512, (int)8, (int)8, (bool)0, (bool)0, (bool)0, (ggml_type)1, (ggml_type)1>(const float2 *, const char *, const char *, const __half *, const float *, const int *, const int *, float *, float2 *, float, float, float, float, unsigned int, float, int, uint3, int, int, int, int, int, int, int, int, int, int, int, long, int, int, long, int, int, int, int, long, long)",11.000000,0.336665
+erllama,1,14,mul_mat_f,4x1x1,"void mul_mat_f<float, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.334517
+erllama,1,14,scale_f32,1x1x1,"void scale_f32<float>(const T1 *, T1 *, float, float, unsigned int, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)",191.000000,0.318882
+erllama,1,14,k_get_rows_float,4x96x1,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",34.000000,0.300391
+erllama,1,14,memcpy-8,,memcpy-8,283.000000,0.299993
+erllama,1,14,mul_mat_f,1x1x1,"void mul_mat_f<float, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.275049
+erllama,1,14,mul_mat_f,16x1x1,"void mul_mat_f<__nv_bfloat162, (int)32, (int)8, (int)8>(const T1 *, const float *, float *, int, int, int, int, int, int, int, int, int, int, int, int)",11.000000,0.272358
+erllama,1,14,dsv4_hc_comb_f32,1x1x1,"dsv4_hc_comb_f32(const float *, const float *, const float *, float *, long, long, long, long, long, long, long, long, float, int)",90.000000,0.250350
+erllama,1,14,dsv4_hc_pre_f32,128x1x1,"void dsv4_hc_pre_f32<(bool)0>(const float *, const float *, float *, long, long, long, long, long, long, long, long, long, long, long, float)",90.000000,0.245817
+erllama,1,14,mul_mat_vec_f,32x1x1,"void mul_mat_vec_f<__nv_bfloat16, float, (int)8, (int)256, (bool)0, (bool)0>(const T1 *, const float *, const int *, ggml_cuda_mm_fusion_args_device, float *, int, uint3, int, int, int, uint3, int, int, int, uint3, int, int, int, int)",34.000000,0.236923
+erllama,1,14,concat_cont,320x1x1,"void concat_cont<unsigned int, (int)1>(const T1 *, const T1 *, T1 *, long, long, long, long, long, long)",102.000000,0.222832
+erllama,1,14,ssm_conv_f32,4x32x1,"void ssm_conv_f32<(bool)0, (unsigned long)128, (unsigned long)4>(const float *, const float *, const float *, int, int, int, int, float *, int, int, int, long)",102.000000,0.212560
+erllama,1,14,cublasLt::splitKreduce_kernel,1x1x1,"void cublasLt::splitKreduce_kernel<(int)32, (int)16, int, float, float, float, float, (bool)0, float, float, float, (bool)1, (bool)0, (bool)0, (bool)0>(cublasLt::cublasSplitKParams<T6>, const T4 *, const T10 *, T9 *, T5 *, const T6 *, const T6 *, const T11 *, const T4 *, T11 *, void *, long, T6 *, int *, T6 *, T6 *, const T6 *, const T6 *, const T6 *, const T6 *, const T6 *)",90.000000,0.208649
+erllama,1,14,moe_weighted_reduction_f32,8x16x1,"moe_weighted_reduction_f32(const float *, const float *, const float *, float *, long, int)",42.000000,0.198880
+erllama,1,14,topk_moe_cuda,1x1x1,"void topk_moe_cuda<(int)288, (bool)1>(const float *, float *, int *, float *, int, int, float, float, topk_moe_config)",42.000000,0.182594
+erllama,1,14,unary_op_kernel/op_silu,128x1x1,"void unary_op_kernel<&op_silu, float>(const T2 *, T2 *, int)",102.000000,0.178679
+erllama,1,14,convert_unary_cont_vec4,32x1x1,"void convert_unary_cont_vec4<float, __nv_bfloat16>(const void *, T2 *, long)",90.000000,0.150670
+erllama,1,14,scale_f32,128x1x1,"void scale_f32<float>(const T1 *, T1 *, float, float, unsigned int, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)",69.000000,0.147611
+erllama,1,14,rms_norm_f32,32x2x4,"void rms_norm_f32<float, (int)32, (int)1, (bool)1, (bool)0, (bool)0, (bool)1, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",68.000000,0.133273
+erllama,1,14,lightning_indexer_kernel_vec,2x8x1,"void lightning_indexer_kernel_vec<(int)8, (int)64, (long)128, (long)32, (ggml_type)0>(const float *, const char *, const float *, const __half *, float *, long, long, long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, long)",11.000000,0.131925
+erllama,1,14,rms_norm_f32,32x8x1,"void rms_norm_f32<float, (int)32, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",34.000000,0.096825
+erllama,1,14,convert_unary_cont_vec4,32x1x1,"void convert_unary_cont_vec4<__nv_bfloat16, float>(const void *, T2 *, long)",90.000000,0.095056
+erllama,1,14,k_bin_bcast/op_mul,1x16x8,"void k_bin_bcast<&op_mul, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",34.000000,0.085582
+erllama,1,14,k_argsort_f32_i32,8x1x1,"void k_argsort_f32_i32<(ggml_sort_order)1>(const float *, int *, int, int)",11.000000,0.083790
+erllama,1,14,k_bin_bcast/op_add,16x8x1,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",37.000000,0.080366
+erllama,1,14,unary_op_kernel/op_sigmoid,128x1x1,"void unary_op_kernel<&op_sigmoid, float>(const T2 *, T2 *, int)",34.000000,0.077973
+erllama,1,14,flash_attn_stream_k_fixup_uniform,4x8x8,"void flash_attn_stream_k_fixup_uniform<(int)512, (int)8, (int)8>(float *, const float2 *, int, int, int, int, int, int, uint3, uint3, uint3)",11.000000,0.071819
+erllama,1,14,quantize_mmq_q8_1,8x8x1,"void quantize_mmq_q8_1<(mmq_q8_1_ds_layout)1, (bool)1>(const float *, const int *, void *, long, long, long, long, long, int, int, int)",42.000000,0.069472
+erllama,1,14,cpy_scalar_transpose,4x1x1,"void cpy_scalar_transpose<float>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",11.000000,0.068763
+erllama,1,14,k_bin_bcast/op_add,128x1x1,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",42.000000,0.068210
+erllama,1,14,mm_ids_helper,288x1x1,"void mm_ids_helper<(int)8>(const int *, int *, int *, ggml_cuda_mm_id_tile_spec *, int, int, int, uint3, int, int, bool, int)",42.000000,0.056274
+erllama,1,14,k_bin_bcast/op_add,1x2x6,"void k_bin_bcast<&op_add, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",11.000000,0.052981
+erllama,1,14,cpy_scalar,4x1x1,"void cpy_scalar<&cpy_1_scalar<float, float>>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",34.000000,0.052402
+erllama,1,14,quantize_q8_1,4x8x1,"quantize_q8_1(const float *, void *, long, long, long, long, long, unsigned int, uint3)",42.000000,0.051099
+erllama,1,14,k_get_rows_float,24x1x1,"void k_get_rows_float<__half, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",11.000000,0.046286
+erllama,1,14,k_set_rows,16x1x1,"void k_set_rows<float, long, __half>(const T1 *, const T2 *, T3 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, uint3, uint3, uint3)",11.000000,0.042270
+erllama,1,14,swiglu_clamp_kernel,32x1x1,"void swiglu_clamp_kernel<float>(const T1 *, const T1 *, T1 *, long, long, long, long, float)",42.000000,0.042133
+erllama,1,14,top_k_mask_kernel,8x1x1,"void top_k_mask_kernel<__half>(const T1 *, const int *, const float *, const int *, const int *, T1 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long, bool)",11.000000,0.039723
+erllama,1,14,k_set_rows,12x1x1,"void k_set_rows<float, long, __half>(const T1 *, const T2 *, T3 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, uint3, uint3, uint3)",11.000000,0.037659
+erllama,1,14,unary_gated_op_kernel/op_sigmoid,128x1x1,"void unary_gated_op_kernel<&op_sigmoid, float>(const T2 *, const T2 *, T2 *, long, long, long, long)",34.000000,0.035250
+erllama,1,14,cpy_scalar,1024x1x1,"void cpy_scalar<&cpy_1_scalar<float, float>>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",11.000000,0.031017
+erllama,1,14,norm_f32,8x1x1,"void norm_f32<(int)256, (bool)1, (bool)1>(const float *, float *, int, int, int, long, long, long, float, const float *, const float *)",11.000000,0.025627
+erllama,1,14,quantize_q8_1,6x8x1,"quantize_q8_1(const float *, void *, long, long, long, long, long, unsigned int, uint3)",11.000000,0.023847
+erllama,1,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)512, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",11.000000,0.023774
+erllama,1,14,k_get_rows_float,128x1x1,"void k_get_rows_float<__half, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",11.000000,0.023150
+erllama,1,14,reduce_rows_f32,768x1x1,"void reduce_rows_f32<(bool)0>(const float *, float *, int)",11.000000,0.022657
+erllama,1,14,rms_norm_f32,8x1x1,"void rms_norm_f32<float, (int)128, (int)1, (bool)1, (bool)1, (bool)0, (bool)0, float>(const T1 *, T1 *, int, int, int, long, long, long, float, const float *, long, long, long, uint3, uint3, uint3, uint3, const T8 *, long, long, long, uint3, uint3, uint3, uint3, float)",11.000000,0.022480
+erllama,1,14,k_bin_bcast/op_mul,12x1x1,"void k_bin_bcast<&op_mul, float, float, float, const float *>(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",11.000000,0.019538
+erllama,1,14,soft_max_f32,768x1x1,"void soft_max_f32<(bool)1, (int)0, (int)0, float>(const float *, const T4 *, const float *, float *, soft_max_params)",11.000000,0.018664
+erllama,1,14,cpy_scalar,48x1x1,"void cpy_scalar<&cpy_1_scalar<float, float>>(const char *, char *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, long)",11.000000,0.018101
+erllama,1,14,concat_cont,12x1x1,"void concat_cont<unsigned int, (int)0>(const T1 *, const T1 *, T1 *, long, long, long, long, long, long)",11.000000,0.014589
+erllama,1,14,k_set_rows,3x1x1,"void k_set_rows<float, long, __half>(const T1 *, const T2 *, T3 *, long, long, long, long, long, long, long, long, long, long, long, long, long, long, uint3, uint3, uint3, uint3, uint3)",11.000000,0.013392
+erllama,1,14,concat_cont,8x1x1,"void concat_cont<unsigned int, (int)0>(const T1 *, const T1 *, T1 *, long, long, long, long, long, long)",11.000000,0.012085
+erllama,1,14,fill_kernel,2x1x1,"void fill_kernel<__half>(T1 *, long, T1)",10.214286,0.007762
+erllama,1,14,swiglu_clamp_kernel,192x1x1,"void swiglu_clamp_kernel<float>(const T1 *, const T1 *, T1 *, long, long, long, long, float)",3.000000,0.007639
+erllama,1,14,fill_kernel,4x1x1,"void fill_kernel<float>(T1 *, long, T1)",11.000000,0.007300
+erllama,1,14,k_get_rows_float,8x16x1,"void k_get_rows_float<float, float>(const T1 *, const int *, T2 *, long, long, uint3, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long, unsigned long)",1.000000,0.006937
+erllama,1,14,k_bin_bcast/op_repeat,16x4x8,"void k_bin_bcast<&op_repeat, float, float, float, >(const T2 *, const T3 *, T4 *, unsigned int, unsigned int, unsigned int, uint3, uint3, uint3, uint3, uint3, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, T5...)",1.000000,0.004869
+erllama,1,14,fill_kernel,3x1x1,"void fill_kernel<__half>(T1 *, long, T1)",0.785714,0.000896
+tf,0,18,tf_glm_topk_group_sum,1x1x1,tf_glm_topk_group_sum,42.000000,1.960857
+tf,0,18,tf_glm_router_tile,1x9x8,tf_glm_router_tile,42.000000,1.851657
+tf,0,18,tf_glm_kda_step_segs,32x4x4,tf_glm_kda_step_segs,34.000000,1.849015
+tf,0,18,tf_glm_hc_finish_split,8x1x1,tf_glm_hc_finish_split,90.000000,1.010112
+tf,0,18,tf_glm_hc_partial8_o2,8x16x13,tf_glm_hc_partial8_o2,90.000000,1.006242
+tf,0,18,tf_glm_absorb_q,32x16x1,tf_glm_absorb_q,11.000000,0.615188
+tf,0,18,tf_glm_expand_v,32x16x1,tf_glm_expand_v,11.000000,0.534449
+tf,0,18,tf_glm_chunks_16_fp8_paged_segs,8x2x1,tf_glm_chunks_16_fp8_paged_segs,11.000000,0.377648
+tf,0,18,tf_glm_kda_prep_segs,2x32x4,tf_glm_kda_prep_segs,34.000000,0.263472
+tf,0,18,tf_glm_hc_post,8x4x1,tf_glm_hc_post,90.000000,0.259794
+tf,0,18,tf_glm_slice_sum,1x1x1,tf_glm_slice_sum,11.000000,0.145675
+tf,0,18,tf_glm_router_tile,1x4x8,tf_glm_router_tile,11.000000,0.133028
+tf,0,18,tf_glm_swiglu_512,8x2x1,tf_glm_swiglu_512,42.000000,0.130885
+tf,0,18,tf_glm_copy_segs,13x4x1,tf_glm_copy_segs,34.000000,0.119307
+tf,0,18,tf_glm_kda_out_segs,2x32x4,tf_glm_kda_out_segs,34.000000,0.086308
+tf,0,18,tf_glm_index_write_segs,8x1x1,tf_glm_index_write_segs,11.000000,0.050526
+tf,0,18,tf_glm_lat_write_fp8_paged_segs,8x1x1,tf_glm_lat_write_fp8_paged_segs,11.000000,0.043685
+tf,0,18,tf_glm_rmsnorm_1536,8x1x1,tf_glm_rmsnorm_1536,11.000000,0.034564
+tf,0,18,tf_glm_pool_keys_segs,8x1x1,tf_glm_pool_keys_segs,11.000000,0.029957
+tf,0,18,tf_glm_merge_segs,8x32x1,tf_glm_merge_segs,11.000000,0.024955
+tf,0,18,tf_glm_rmsnorm_512,8x1x1,tf_glm_rmsnorm_512,11.000000,0.020229
+tf,0,18,tf_glm_swiglu_512,8x12x1,tf_glm_swiglu_512,3.000000,0.007369
+tf,0,18,tf_glm_rmsnorm_4096,8x1x1,tf_glm_rmsnorm_4096,1.000000,0.005883
+tf,0,18,tf_glm_embed_b16,8x16x1,tf_glm_embed_b16,1.000000,0.002322
+tf,0,18,tf_glm_stream_mean,8x4x1,tf_glm_stream_mean,1.000000,0.001490
+tf,1,18,tf_glm_topk_group_sum,1x1x1,tf_glm_topk_group_sum,42.000000,1.977157
+tf,1,18,tf_glm_router_tile,1x9x8,tf_glm_router_tile,42.000000,1.837113
+tf,1,18,tf_glm_kda_step_segs,32x4x4,tf_glm_kda_step_segs,34.000000,1.787607
+tf,1,18,tf_glm_hc_finish_split,8x1x1,tf_glm_hc_finish_split,90.000000,1.032309
+tf,1,18,tf_glm_hc_partial8_o2,8x16x13,tf_glm_hc_partial8_o2,90.000000,1.018274
+tf,1,18,tf_glm_absorb_q,32x16x1,tf_glm_absorb_q,11.000000,0.629483
+tf,1,18,tf_glm_expand_v,32x16x1,tf_glm_expand_v,11.000000,0.536199
+tf,1,18,tf_glm_chunks_16_fp8_paged_segs,8x2x1,tf_glm_chunks_16_fp8_paged_segs,11.000000,0.379669
+tf,1,18,tf_glm_hc_post,8x4x1,tf_glm_hc_post,90.000000,0.262064
+tf,1,18,tf_glm_kda_prep_segs,2x32x4,tf_glm_kda_prep_segs,34.000000,0.249628
+tf,1,18,tf_glm_slice_sum,1x1x1,tf_glm_slice_sum,11.000000,0.151742
+tf,1,18,tf_glm_router_tile,1x4x8,tf_glm_router_tile,11.000000,0.138985
+tf,1,18,tf_glm_swiglu_512,8x2x1,tf_glm_swiglu_512,42.000000,0.134296
+tf,1,18,tf_glm_copy_segs,13x4x1,tf_glm_copy_segs,34.000000,0.099026
+tf,1,18,tf_glm_kda_out_segs,2x32x4,tf_glm_kda_out_segs,34.000000,0.084084
+tf,1,18,tf_glm_index_write_segs,8x1x1,tf_glm_index_write_segs,11.000000,0.050080
+tf,1,18,tf_glm_lat_write_fp8_paged_segs,8x1x1,tf_glm_lat_write_fp8_paged_segs,11.000000,0.036510
+tf,1,18,tf_glm_rmsnorm_1536,8x1x1,tf_glm_rmsnorm_1536,11.000000,0.031305
+tf,1,18,tf_glm_pool_keys_segs,8x1x1,tf_glm_pool_keys_segs,11.000000,0.026482
+tf,1,18,tf_glm_rmsnorm_512,8x1x1,tf_glm_rmsnorm_512,11.000000,0.022777
+tf,1,18,tf_glm_merge_segs,8x32x1,tf_glm_merge_segs,11.000000,0.022366
+tf,1,18,tf_glm_swiglu_512,8x12x1,tf_glm_swiglu_512,3.000000,0.005851
+tf,1,18,tf_glm_rmsnorm_4096,8x1x1,tf_glm_rmsnorm_4096,1.000000,0.005236
+tf,1,18,tf_glm_stream_mean,8x4x1,tf_glm_stream_mean,1.000000,0.002245
+tf,1,18,tf_glm_embed_b16,8x16x1,tf_glm_embed_b16,1.000000,0.001968

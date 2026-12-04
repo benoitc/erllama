@@ -1,0 +1,48 @@
+{
+  "session_start_utc_ns": [
+    1796054621184811124,
+    1796054621778158986
+  ],
+  "sha256": {
+    "erllama": [
+      "7c2dd63c3ad75bbaa2549e627886b02f714ee38a4795f8938c088fdf095b5211",
+      "95a57753397ec4717d43a87ba42bc0d32400aaa7e94182f8900a75d05d006aa7"
+    ],
+    "tf": [
+      "04eaa14284f36d5eb93d0e304ba576d05cbcdc72192edc8104d0f4691f51d5fa",
+      "a0904c5bb03488fb42afadf8d21457648c07174f5eec472b72d0c70a0fd13aa3"
+    ]
+  },
+  "ranks": {
+    "erllama-r0": {
+      "complete_marker_intervals": 14,
+      "other_gpu_ms": 18.808591285714286,
+      "other_gpu_activities_per_round": 3780.0,
+      "adjacent_bf16_pairs_per_round": 68,
+      "adjacent_bf16_gpu_ms": 1.547320857142857
+    },
+    "erllama-r1": {
+      "complete_marker_intervals": 14,
+      "other_gpu_ms": 19.353088642857145,
+      "other_gpu_activities_per_round": 3780.0,
+      "adjacent_bf16_pairs_per_round": 68,
+      "adjacent_bf16_gpu_ms": 1.549741357142857
+    },
+    "tf-r0": {
+      "complete_marker_intervals": 18,
+      "other_gpu_ms": 10.564613722222221,
+      "other_gpu_activities_per_round": 659.0
+    },
+    "tf-r1": {
+      "complete_marker_intervals": 18,
+      "other_gpu_ms": 10.522456,
+      "other_gpu_activities_per_round": 659.0
+    }
+  },
+  "paired_rounds": 11,
+  "paired_bf16_kernels": 990,
+  "conditional_rank1_clock_adjustment_ns": [
+    973098,
+    1035850
+  ]
+}
