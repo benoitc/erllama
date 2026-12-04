@@ -248,6 +248,7 @@ extern size_t erllama_safe_state_seq_get_data(struct llama_context *c,
 extern size_t erllama_safe_state_seq_set_data(struct llama_context *c,
                                               const uint8_t *src,
                                               size_t size, int seq_id) ERLLAMA_SAFE_NOEXCEPT;
+/* 0 removed, -1 refused by this memory layout, -2 missing memory or exception. */
 extern int erllama_safe_memory_seq_rm(struct llama_context *c, int seq_id,
                                       int p0, int p1) ERLLAMA_SAFE_NOEXCEPT;
 extern int erllama_safe_memory_seq_cp(struct llama_context *c, int seq_src,

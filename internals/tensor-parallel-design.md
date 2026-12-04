@@ -329,8 +329,14 @@ When a rank exits abnormally, it kills the other rank nodes with
 `erllama_tp_rank:kill/1`, because a rank left in a collective with a
 lost peer never returns.
 
-After any failure the communicator is discarded and the group is
-formed again, under a new coordinator (a new generation).
+After rank loss, form a new group and communicator under a new generation.
+
+When the decode batch cannot fit in KV, rank 0 confirms the native refusal
+in the numbered command stream. A follower that saw a different outcome
+stops. Both ranks also check the outcome of KV removal, including a hybrid
+model refusing to roll back. During in-place recovery every rank rebuilds
+its context from its loaded model. Rank 0 waits for all reset acknowledgements
+before serving again. Wire command numbers continue across context resets.
 
 ## Tests
 
@@ -342,7 +348,7 @@ formed again, under a new coordinator (a new generation).
   duplicate rank, and `not_supported` without a communicator.
 - `apps/erllama/test/erllama_tp_failure_SUITE.erl` is opt-in on the same hosts, with
   fresh nodes for each case: a rank killed mid-stream, stale, duplicate
-  and out-of-order commands, and a cancel during prefill, each followed
+  and out-of-order commands, recovery from a full KV cache, and a cancel during prefill, each followed
   by a request served.
 - `apps/erllama/test/erllama_tp_checkpoint_SUITE.erl` is opt-in on the same hosts:
   a checkpoint restored by a new group, and a save missing a rank's

@@ -55,7 +55,7 @@
 
 -export([mtp_batch/1, mtp_scheduler/1, server_bench/1, cache_multiturn/1]).
 -export([mtp_batch_repeated_sampler/1, mtp_batch_refusal_names_sequence/1]).
--export([early_stream_http/1]).
+-export([early_stream_http/1, refused_trim_keeps_group/1]).
 -export([expert_dispatch/1, expert_dispatch_tokens/1, expert_dispatch_http/1]).
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
@@ -97,6 +97,7 @@ all() ->
         mtp_decode,
         divergence_margin,
         rollback_state_matches,
+        refused_trim_keeps_group,
         mtp_batch,
         mtp_scheduler,
         server_bench,
@@ -1644,6 +1645,26 @@ serve(Config, COpts, Policy, Fun) ->
         after
             erllama_tp_hosts:stop_group(G)
         end
+    end).
+
+refused_trim_keeps_group(Config) ->
+    serve(Config, maps:put(n_rs_seq, 0, ?COPTS), fun(S, G, R0) ->
+        Result = fun() -> erllama_tp_hosts:complete(S, G, <<"The quick brown fox">>) end,
+        Before = Result(),
+        {ok, [{0, prefilled}]} = peer:call(
+            S,
+            erllama_tp_rank,
+            backend,
+            [R0, step, [[{0, {prefill, lists:seq(1001, 1008)}}]]]
+        ),
+        {error, unpack_failed} = peer:call(
+            S,
+            erllama_tp_rank,
+            backend,
+            [R0, seq_rm_last, [0, 2]]
+        ),
+        ok = peer:call(S, erllama_tp_rank, backend, [R0, seq_rm, [0]]),
+        ?assertEqual(Before, Result())
     end).
 
 model_opts() ->

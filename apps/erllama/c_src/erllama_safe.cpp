@@ -1097,13 +1097,13 @@ int erllama_safe_memory_seq_rm(struct llama_context *c, int seq_id,
                                int p0, int p1) noexcept {
     try {
         llama_memory_t mem = llama_get_memory(c);
-        if (!mem) return -1;
+        if (!mem) return -2;
         return llama_memory_seq_rm(mem, (llama_seq_id) seq_id,
                                    (llama_pos) p0, (llama_pos) p1)
                    ? 0
                    : -1;
     } catch (...) {
-        return -1;
+        return -2;
     }
 }
 
