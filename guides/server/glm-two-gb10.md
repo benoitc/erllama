@@ -57,9 +57,9 @@ processes and need the GPUs free. [Hardware suite setup](https://github.com/beno
 | TensorFold, deployed DFlash2 (29 Nov) | 41.2 | 133 ms | 74.6 | 338 ms |
 
 The erllama measurements used its HTTP server with the model loaded by the
-hardware harness. The second row used the split early-streaming change in
-PR #128. To try that row on a build containing both changes, add
-`early_stream_token => true` beside `path` in the serving model entry.
+hardware harness. The serving example enables `early_stream_token => true`
+for this GLM group, as in the second row. Set it to `false` in the serving
+model entry to compare first-text latency on your hardware.
 The example uses the original prompt order. On four users one guess achieved
 46.0 tokens/s against 44.0 for two guesses in a separate paired run.
 Use one guess as the starting point for this model. A second two-GB10 test
