@@ -31,6 +31,10 @@ Its other exports are test and tooling hooks, left out of these docs.
 -export([checkpoint_stats/1, fault/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2]).
 
+-ifdef(TEST).
+-export([forward/4]).
+-endif.
+
 -record(state, {
     handle :: erllama_tp:rank(),
     rank :: non_neg_integer(),
@@ -46,6 +50,7 @@ Its other exports are test and tooling hooks, left out of these docs.
     %% dropped before any GPU work (another generation, or applied
     %% already).
     seq = 0 :: non_neg_integer(),
+    await_no_slot = false :: boolean(),
     stale = 0 :: non_neg_integer(),
     duplicates = 0 :: non_neg_integer(),
     %% On rank 0: the backend state hosted for erllama_model_tp, and the
@@ -57,6 +62,7 @@ Its other exports are test and tooling hooks, left out of these docs.
     ckpt = #{} :: #{atom() => number()},
     %% How long rank 0 waits for the other ranks' shares (ms).
     kv_timeout = 30000 :: timeout(),
+    reset_timeout = 120000 :: timeout(),
     %% Tests only: drop this rank's share of the next checkpoint.
     drop_kv_pack = false :: boolean()
 }).
@@ -198,6 +204,7 @@ describe(Path, {MOpts, COpts}, World) ->
         context_opts => COpts,
         world => World,
         logits_protocol => 2,
+        command_protocol => 2,
         kv_format => erllama_nif:kv_format()
     }.
 
@@ -258,34 +265,63 @@ handle_info({erllama_tp, _Gen, Seq, _Cmd}, #state{seq = Last, duplicates = N} = 
 ->
     {noreply, S#state{duplicates = N + 1}};
 handle_info({erllama_tp, _Gen, Seq, Cmd}, #state{ctx = C, seq = Last} = S) when
-    C =/= undefined, Seq =:= Last + 1, element(1, Cmd) =:= kv_pack;
-    C =/= undefined, Seq =:= Last + 1, element(1, Cmd) =:= kv_unpack
-->
-    {noreply, follow_kv(Cmd, S#state{seq = Seq})};
-handle_info({erllama_tp, _Gen, Seq, Cmd}, #state{ctx = C, seq = Last} = S) when
     C =/= undefined, Seq =:= Last + 1
 ->
-    case erllama_nif:tp_follow(C, Cmd) of
-        ok -> {noreply, S#state{seq = Seq}};
-        {error, Why} -> {stop, {follow_failed, Seq, Why}, S}
-    end;
+    follow(Cmd, S#state{seq = Seq});
 handle_info({erllama_tp, _Gen, Seq, _Cmd}, #state{seq = Last} = S) ->
     {stop, {out_of_order, Last, Seq}, S};
 handle_info(_Msg, S) ->
     {noreply, S}.
 
+follow(decode_no_slot, #state{await_no_slot = true} = S) ->
+    {noreply, S#state{await_no_slot = false}};
+follow(Cmd, #state{seq = Seq, await_no_slot = Pending} = S) when
+    Pending; Cmd =:= decode_no_slot
+->
+    {stop, {follow_failed, Seq, inconsistent_decode_result}, S};
+follow({reset_context, Tag, To}, #state{rank = R, loaded_identity = {_, _, COpts}} = S) ->
+    Reset =
+        maybe
+            ok ?= erllama_nif:free_context(S#state.ctx),
+            erllama_nif:new_context(S#state.model, split_context_opts(COpts))
+        end,
+    case Reset of
+        {ok, C} ->
+            To ! {erllama_tp_kv, Tag, R, ok},
+            {noreply, S#state{ctx = C}};
+        {error, Why} = Error ->
+            To ! {erllama_tp_kv, Tag, R, Error},
+            {stop, {reset_failed, Why}, S#state{ctx = undefined}}
+    end;
+follow(Cmd, S) when element(1, Cmd) =:= kv_pack; element(1, Cmd) =:= kv_unpack ->
+    {noreply, follow_kv(Cmd, S)};
+follow(Cmd, #state{ctx = C, seq = Seq} = S) ->
+    case erllama_nif:tp_follow(C, Cmd) of
+        ok -> {noreply, S};
+        {error, no_kv_slot} -> {noreply, S#state{await_no_slot = true}};
+        {error, Why} -> {stop, {follow_failed, Seq, Why}, S}
+    end.
+
 %% The serving rank's sink: every command to every other rank, in order,
 %% tagged with the group's generation.
-forward(Gen, Followers, OwnerRef) ->
+forward(Gen, Followers, OwnerRef, Base) ->
     receive
         {'DOWN', OwnerRef, process, _, _} ->
             ok;
         {erllama_tp, Seq, Cmd} ->
-            M = {erllama_tp, Gen, Seq, Cmd},
+            Serial = Base + Seq,
+            M = {erllama_tp, Gen, Serial, Cmd},
             _ = [F ! M || F <- Followers],
-            forward(Gen, Followers, OwnerRef)
+            %% Each new native context starts at one. Keep the wire sequence
+            %% monotonic so a late duplicate stays a duplicate after reset.
+            Next =
+                case Cmd of
+                    {reset_context, _, _} -> Serial;
+                    _ -> Base
+                end,
+            forward(Gen, Followers, OwnerRef, Next)
     after 3600000 ->
-        forward(Gen, Followers, OwnerRef)
+        forward(Gen, Followers, OwnerRef, Base)
     end.
 
 terminate(_Reason, #state{handle = H, host = B} = S) ->
@@ -331,7 +367,7 @@ host_model(Config, Followers, #state{handle = H, world = W, gen = Gen} = S) ->
         [] ->
             Pids = [F || {F, _} <- Followers],
             Owner = self(),
-            Fwd = spawn_link(fun() -> forward(Gen, Pids, monitor(process, Owner)) end),
+            Fwd = spawn_link(fun() -> forward(Gen, Pids, monitor(process, Owner), 0) end),
             HostConfig = Config#{
                 model_opts => MOpts#{tp_rank => H},
                 context_opts => (split_context_opts(COpts))#{tp_sink => Fwd}
@@ -370,6 +406,8 @@ hosting({mtp, Op}, #state{refs = Refs} = S) ->
     {reply, drafters(Op, maps:values(Refs)), S};
 hosting({fault, drop_kv_pack}, S) ->
     {reply, ok, S#state{drop_kv_pack = true}};
+hosting({backend, reset_context, []}, #state{host = B} = S) when B =/= undefined ->
+    reset_group(S);
 hosting({backend, Fn, Args}, #state{host = B} = S) when B =/= undefined ->
     {Args1, S1} = to_local(Args, S),
     hosted(apply(erllama_model_llama, Fn, [B | Args1]), Fn, S1);
@@ -382,14 +420,15 @@ hosting(_Req, S) ->
     {reply, {error, not_loaded}, S}.
 
 start_host(Config0, Followers, S) ->
-    Config = maps:remove(tp_kv_timeout, Config0),
+    Config = maps:without([tp_kv_timeout, tp_call_timeout], Config0),
     case host_model(Config, Followers, S) of
         {ok, B} ->
             {reply, ok, S#state{
                 model = undefined,
                 ctx = undefined,
                 host = B,
-                kv_timeout = maps:get(tp_kv_timeout, Config0, 30000)
+                kv_timeout = maps:get(tp_kv_timeout, Config0, 30000),
+                reset_timeout = maps:get(tp_call_timeout, Config0, 120000)
             }};
         {consumed, Why} ->
             {stop, {host_failed, Why}, {error, Why}, S#state{model = undefined, ctx = undefined}};
@@ -423,6 +462,29 @@ checkpointing({kv_unpack, Bin, SeqId}, #state{host = B, world = W, kv_timeout = 
 checkpointing(_Req, S) ->
     {reply, {error, not_loaded}, S}.
 
+reset_group(#state{host = B, world = W, reset_timeout = T} = S) ->
+    Tag = make_ref(),
+    Ctx = erllama_model_llama:get_context_ref(B),
+    case erllama_nif:tp_send(Ctx, {reset_context, Tag, self()}) of
+        ok ->
+            case erllama_model_llama:reset_context(B) of
+                {ok, NewB} ->
+                    R =
+                        case erllama_tp_checkpoint:gather(Tag, lists:seq(1, W - 1), T) of
+                            {ok, Acks} -> erllama_tp_checkpoint:first_error(Acks);
+                            {missing, Missing} -> {error, {incomplete_reset, Missing}}
+                        end,
+                    finish_reset(R, S#state{host = NewB});
+                {error, _} = E ->
+                    finish_reset(E, S)
+            end;
+        {error, _} = E ->
+            finish_reset(E, S)
+    end.
+
+finish_reset(ok, S) -> {reply, ok, S};
+finish_reset({error, Why} = Error, S) -> {stop, {reset_failed, Why}, Error, S}.
+
 %% A follower's share of a checkpoint or restore, answered to rank 0.
 follow_kv({kv_pack, _SeqId, _Tag, _To}, #state{drop_kv_pack = true} = S) ->
     S#state{drop_kv_pack = false};
@@ -446,7 +508,7 @@ timed(Fun) ->
 %% A backend callback's result: the callbacks that return a new state
 %% keep it here and answer `ok'; references go out as handles.
 hosted({ok, B}, Fn, S) when
-    Fn =:= set_grammar; Fn =:= configure_sampler; Fn =:= clear_sampler; Fn =:= reset_context
+    Fn =:= set_grammar; Fn =:= configure_sampler; Fn =:= clear_sampler
 ->
     {reply, ok, S#state{host = B}};
 hosted(Result, _Fn, S) ->

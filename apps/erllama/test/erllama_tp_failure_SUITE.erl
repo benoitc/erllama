@@ -16,6 +16,7 @@
 -export([
     rank_lost_mid_stream/1,
     stale_duplicate_and_gap/1,
+    recover_full_context/1,
     cancel_during_prefill/1
 ]).
 
@@ -27,7 +28,7 @@
 -define(BOUND_MS, 30000).
 
 all() ->
-    [rank_lost_mid_stream, stale_duplicate_and_gap, cancel_during_prefill].
+    [rank_lost_mid_stream, stale_duplicate_and_gap, cancel_during_prefill, recover_full_context].
 
 init_per_suite(Config) ->
     case erllama_tp_hosts:hosts() of
@@ -72,6 +73,41 @@ rank_lost_mid_stream(Config) ->
         G2 = serve(Config, S, 2),
         ?assertEqual(Before, complete(S, G2)),
         stop_group(G2)
+    end).
+
+recover_full_context(Config) ->
+    with_serving(Config, fun(S) ->
+        Opts = #{context_opts => #{n_ctx => 256, n_batch => 128, flash_attn => enabled}},
+        G = erllama_tp_hosts:serve(?config(hosts, Config), S, 6, ?NO_CACHE, Opts),
+        try
+            Before = complete(S, G),
+            Id = model_id(G),
+            Long = long_prompt(100),
+            [
+                ?assertEqual(
+                    {error, {decode_failed, 1}},
+                    peer:call(
+                        S,
+                        erllama,
+                        complete,
+                        [Id, Long, #{response_tokens => 1}],
+                        ?BOUND_MS
+                    )
+                )
+             || _ <- lists:seq(1, 2)
+            ],
+            ?assertEqual(Before, complete(S, G)),
+            [_ | Fs] = lists:zip(maps:get(rank_peers, G), maps:get(rank_pids, G)),
+            [
+                ?assertMatch(
+                    #{duplicates := 0, stale := 0},
+                    peer:call(P, erllama_tp_rank, follow_stats, [R])
+                )
+             || {P, R} <- Fs
+            ]
+        after
+            stop_group(G)
+        end
     end).
 
 %% Commands that do not fit the follower's sequence, sent while the

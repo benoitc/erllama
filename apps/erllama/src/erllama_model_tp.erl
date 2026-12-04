@@ -103,7 +103,7 @@ init(#{model_path := Path, tp_worker := Worker} = Config) when is_pid(Worker) ->
                 layout = layout(Config),
                 timeout = maps:get(tp_call_timeout, Config, 120000)
             },
-            Hosted = maps:without([tp_worker, tp_followers, tp_call_timeout], Config),
+            Hosted = maps:without([tp_worker, tp_followers], Config),
             case call(S, {hosting, {host, Hosted, maps:get(tp_followers, Config, [])}}, infinity) of
                 ok ->
                     {ok, S};

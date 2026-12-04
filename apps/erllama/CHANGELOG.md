@@ -26,6 +26,17 @@ this project adheres to [Semantic Versioning](https://semver.org).
   41.15 tokens/s in total on two DGX Sparks, up from 39.07. The CUDA
   backend now uses MMQ from five rows for routed Q4_K experts on GB10.
 
+### Fixed
+
+- Concurrent requests share one decode tick. New admissions no longer queue
+  redundant steps ahead of cancels and status calls.
+
+- A tensor-parallel model now recovers on every machine after a failed step.
+  Before, only the serving machine reset its context, the others ignored
+  every later command, and the next request hung until the call timeout. A
+  context overflow or a refused rollback no longer stops the other machines.
+  Every machine of a group must run the same erllama build.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
