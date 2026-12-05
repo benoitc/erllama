@@ -8,6 +8,9 @@ extra_arms=${K3_EXTRA_ARMS:-}; [[ $extra_arms =~ ^((timed-busy|timed-two)( |$))*
 export ERLLAMA_EXLR8_WIDTH=$width K3_NATIVE=$native
 base=erllama-tp/k${width}-serving-20261204; stage="$base/windows/$id"; follower=gx10-e25e.local
 [[ $PWD == "$HOME/$stage" ]]; h="$HOME/erllama-tp/ab-v110-20261130/harness"; recipe="$HOME/GLM-5.3-Flash-DGX-Sparks-1104"
+# A connection that dies during a network interruption must fail, not hang:
+# TensorFold stays down until this script exits.
+ssh(){ command ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=20 "$@"; }
 on_host(){
   if [[ $1 == gx10-fa8e.local ]]; then (cd "$HOME" && bash -c "$2"); else ssh "$@"; fi
 }
@@ -130,7 +133,12 @@ for arm in stock full; do
   fi
   run "$arm" cache
   run "$arm" fixed fixed-1; run "$arm" fixed fixed-2; python3 -I control.py fixed "$out/$arm" > "$out/$arm/fixed.out"
-  run "$arm" correctness; run "$arm" quality
+  run "$arm" quality
+  # The checkpoint regression compares greedy continuations only where the
+  # lead is clear, so its verdict depends on the sampled text. A failure is
+  # recorded and fails the window at the end, after the other evidence.
+  run "$arm" correctness || echo "$arm" >> "$out/correctness-failed"
 done
 mkdir "$out/quality-comparison"; python3 -I checks.py quality "$out" "$out/quality-comparison"
 run stock timed; run full timed; python3 -I checks.py http "$out" > "$out/matched-http.json"
+test ! -e "$out/correctness-failed"
