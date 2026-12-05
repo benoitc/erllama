@@ -1,0 +1,8 @@
+2026-12-05T00:06:56Z pilot linked-oracles
+2026-12-05T00:07:00Z stock shapes
+2026-12-05T00:07:47Z full shapes
+2026-12-05T00:08:48Z full smoke
+2026-12-05T00:10:11Z stock timed
+2026-12-05T00:13:45Z full timed
+2026-12-05T00:16:59Z full timed-busy
+2026-12-05T00:20:13Z full timed-two
