@@ -577,6 +577,8 @@ static ErlNifFunc nif_funcs[] = {
     {"nif_tp_bootstrap_selftest", 5, nif_tp_bootstrap_selftest, ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"nif_tp_stats",           1, nif_tp_stats,           ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"nif_tp_profile",         2, nif_tp_profile,         ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"nif_tp_timings",         2, nif_tp_timings,         ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"nif_tp_logits",          2, nif_tp_logits,          0},
     {"nif_tp_decode",          2, nif_tp_decode,          ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"nif_tp_decode_seq",      4, nif_tp_decode_seq,      ERL_NIF_DIRTY_JOB_IO_BOUND},
     {"nif_tp_nll",             4, nif_tp_nll,             ERL_NIF_DIRTY_JOB_IO_BOUND},

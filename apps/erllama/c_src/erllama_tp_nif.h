@@ -31,6 +31,8 @@ ERL_NIF_TERM nif_tp_close(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_tp_bootstrap_selftest(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_tp_stats(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 ERL_NIF_TERM nif_tp_profile(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
+ERL_NIF_TERM nif_tp_timings(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
+ERL_NIF_TERM nif_tp_logits(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
 
 /* For the model loader: the rank's group devices (world entries, then
  * NULL) and a reference keeping the rank alive while the model lives;
@@ -44,6 +46,24 @@ int erllama_tp_slot(void *keep);
 /* Sums `n' floats in place over every rank of `keep''s group, exactly.
  * 0 on success. */
 int erllama_tp_reduce_host(void *keep, float *data, size_t n);
+/* erllama_tp_reduce_host on the context's own logits buffer (what
+ * llama_get_logits returned), summed in place when the rank was asked
+ * to (nif_tp_logits) and the buffer is page-locked. */
+int erllama_tp_reduce_logits(void *keep, float *data, size_t n);
+
+/* Stage times of one forward of the rank's split context (see
+ * nif_tp_timings): begin with when the command was sent (rank 0) or
+ * reached the NIF (the other ranks), 0 for now; mark the stages in
+ * between; end files the record. */
+enum {
+    ERLLAMA_TP_STAGE_DECODE = 1,
+    ERLLAMA_TP_STAGE_DECODED = 3,
+};
+void erllama_tp_timing_begin(void *keep, int64_t cmd_ns, int32_t rows);
+void erllama_tp_timing_mark(void *keep, int stage);
+void erllama_tp_timing_end(void *keep);
+/* The host monotonic clock, in nanoseconds (the timings' clock). */
+int64_t erllama_tp_now_ns(void);
 
 #ifdef __cplusplus
 } /* extern "C" */

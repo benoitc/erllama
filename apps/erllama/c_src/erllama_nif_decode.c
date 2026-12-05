@@ -116,13 +116,32 @@ void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct erllama_bat
     }
 }
 
+static int ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch, void *tp);
+
 int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch) {
     void *tp = c->model_res ? c->model_res->tp_rank : NULL;
+    if (!tp) {
+        return ctx_decode(env, c, batch, NULL);
+    }
+    erllama_tp_timing_begin(tp, c->tp_sink_set ? erllama_tp_now_ns() : c->tp_follow_ns, batch.n_tokens);
+    c->tp_follow_ns = 0;
+    int rc = ctx_decode(env, c, batch, tp);
+    erllama_tp_timing_end(tp);
+    return rc;
+}
+
+static int ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch, void *tp) {
     if (tp && c->tp_sink_set) {
         ErlNifEnv *menv = enif_alloc_env();
         erllama_tp_send(env, c, menv, tp_batch_cmd(menv, &batch));
     }
+    if (tp) {
+        erllama_tp_timing_mark(tp, ERLLAMA_TP_STAGE_DECODE);
+    }
     int dr = erllama_safe_decode(c->ctx, batch);
+    if (tp) {
+        erllama_tp_timing_mark(tp, ERLLAMA_TP_STAGE_DECODED);
+    }
     if (dr != 0) {
         if (dr == 1 && c->tp_sink_set) {
             ErlNifEnv *menv = enif_alloc_env();
@@ -147,7 +166,7 @@ int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batc
         return 0;
     }
     if (!logits || n_vocab <= 0 ||
-        erllama_tp_reduce_host(tp, logits, n_out * (size_t) n_vocab) != 0) {
+        erllama_tp_reduce_logits(tp, logits, n_out * (size_t) n_vocab) != 0) {
         return ERLLAMA_TP_REDUCE_FAILED;
     }
     erllama_ctx_mtp_after_decode(c, &batch);
@@ -1409,6 +1428,7 @@ ERL_NIF_TERM nif_tp_decode(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
  * ========================================================================= */
 ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     (void) argc;
+    const int64_t reached_ns = erllama_tp_now_ns();
     erllama_context_t *c;
     int arity;
     const ERL_NIF_TERM *cmd;
@@ -1449,6 +1469,7 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
             batch.rows[i] = (struct erllama_batch_row) {row[0], row[1], row[2], row[3] != 0};
         }
         batch.n_tokens = n;
+        c->tp_follow_ns = reached_ns;
         rc = erllama_ctx_decode(env, c, batch);
         erllama_batch_free(batch);
         if (rc == 1) {
