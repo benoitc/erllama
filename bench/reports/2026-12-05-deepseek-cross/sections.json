@@ -1,0 +1,50 @@
+{
+ "trace-s1-r0": {
+  "forwards": 46,
+  "forward_ms": 43.69744695652174,
+  "activities_per_forward": 5486.0,
+  "section_ms": {
+   "quantized projections": 16.092106869566845,
+   "other GPU work": 15.9594929130411,
+   "routed experts": 5.285631565217395,
+   "collectives": 3.956884173913046,
+   "output projection": 2.6014212173913043
+  }
+ },
+ "trace-s1-r1": {
+  "forwards": 45,
+  "forward_ms": 44.24340977777778,
+  "activities_per_forward": 5486.0,
+  "section_ms": {
+   "quantized projections": 16.06593353333513,
+   "other GPU work": 15.932787733329949,
+   "routed experts": 5.275840355555533,
+   "collectives": 3.048753777777778,
+   "output projection": 2.5992035555555555
+  }
+ },
+ "trace-s4-r0": {
+  "forwards": 31,
+  "forward_ms": 62.57537238709678,
+  "activities_per_forward": 5821.0,
+  "section_ms": {
+   "other GPU work": 19.660369516128537,
+   "quantized projections": 17.94016277419367,
+   "routed experts": 16.63801187096774,
+   "collectives": 5.742254451612898,
+   "output projection": 2.433715612903226
+  }
+ },
+ "trace-s4-r1": {
+  "forwards": 32,
+  "forward_ms": 62.528153,
+  "activities_per_forward": 5821.0,
+  "section_ms": {
+   "other GPU work": 20.09630731249834,
+   "quantized projections": 18.068900437499963,
+   "routed experts": 16.545161999999976,
+   "collectives": 3.919792000000002,
+   "output projection": 2.433548
+  }
+ }
+}
