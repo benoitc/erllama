@@ -33,6 +33,7 @@
 ]).
 
 -define(T, "$HOME/erllama-tp").
+-define(STARTED, {?MODULE, started}).
 
 %% The hosts in rank order, or `false'.
 hosts() ->
@@ -90,7 +91,38 @@ start_peer(Name, Host, Cookie, Rank) ->
     }),
     {ok, _} = peer:call(Peer, application, ensure_all_started, [erllama], 120000),
     ct:pal("~p on ~s", [Node, Host]),
+    connect_earlier(Peer, Node, Cookie),
     {Peer, Node}.
+
+%% On two GB10 hosts the first connection to a freshly started node on
+%% one of them has stalled for the whole setup time (7 s) and failed,
+%% losing the group being formed; plain nodes and a ping right after
+%% boot did not stall. The cause is not found yet. Until then, each new
+%% node connects to the live nodes started before it with the same
+%% cookie, retrying, and every attempt is logged.
+connect_earlier(Peer, Node, Cookie) ->
+    Earlier = [
+        E
+     || {P, _, C} = E <- get_started(), C =:= Cookie, is_process_alive(P)
+    ],
+    [connect(Peer, Node, To, 1) || {_, To, _} <- Earlier],
+    put(?STARTED, [{Peer, Node, Cookie} | Earlier]),
+    ok.
+
+get_started() ->
+    case get(?STARTED) of
+        undefined -> [];
+        Started -> Started
+    end.
+
+connect(Peer, From, To, Try) ->
+    {T, R} = peer:call(Peer, timer, tc, [net_adm, ping, [To]], 30000),
+    ct:pal("~p connected to ~p (try ~b): ~p in ~b ms", [From, To, Try, R, T div 1000]),
+    case R of
+        pong -> ok;
+        pang when Try < 5 -> connect(Peer, From, To, Try + 1);
+        pang -> error({not_connected, From, To})
+    end.
 
 nsys(undefined) ->
     [];
