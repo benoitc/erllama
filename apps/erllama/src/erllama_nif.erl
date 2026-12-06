@@ -277,8 +277,8 @@ that lands in KV by the time the call returns. A final
 the token without ingesting it. Ingest it once on the next tick using
 `{prefill, [Token]}` before saving any checkpoint that includes it.
 
-Each `SeqId` must be `0 <= SeqId < 256` (compile-time cap on the
-context's `per_seq[]` array; lift in the NIF if it becomes binding).
+Each `SeqId` must be `0 <= SeqId < n_seq_max` of the context, as for
+every function here taking a sequence id; another id is a bad argument.
 Each `SamplerRef` must have been built via `sampler_new/2` against
 this same `CtxRef`.
 
