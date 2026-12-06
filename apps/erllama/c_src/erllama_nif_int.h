@@ -124,6 +124,9 @@ typedef struct erllama_context_s {
     int tp_sink_set;
     ErlNifPid tp_sink;
     uint64_t tp_seq;
+    /* On the other ranks: when the command being applied reached
+     * nif_tp_follow (erllama_tp_now_ns), for the forward's stage times. */
+    int64_t tp_follow_ns;
     /* `diag_inputs' option: the graph's input tensors seen during an
      * armed decode (erllama_nif_context.c). NULL when off. */
     struct erllama_diag_s *diag;

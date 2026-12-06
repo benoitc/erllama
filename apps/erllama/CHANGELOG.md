@@ -16,7 +16,17 @@ this project adheres to [Semantic Versioning](https://semver.org).
   including requests that use MTP. Enable this with `early_stream_token => true`
   when loading the model.
 
+- Each machine of a tensor-parallel model now records when every step of
+  its last 4,096 forwards began and ended, so a slow handover between
+  machines can be located.
+
 ### Changed
+
+- A tensor-parallel model's output buffer and the weights it keeps in
+  system memory now use locked memory when the GPU allows it, as on a
+  single GPU. Each machine can then be told to add up the output scores
+  across machines where llama.cpp wrote them, instead of copying them to
+  the GPU and back. This is off by default.
 
 - Updated llama.cpp to v1.1.0. Target decoding uses the extended batch API.
   Checkpoints start cold after the upgrade. The cache key now includes the

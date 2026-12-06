@@ -110,7 +110,14 @@ Two things the split backend does not do across processes:
   so each rank computes part of the logits (the other parts read as
   zeros). `erllama_nif:tp_decode/2` sums them over the ranks in chunks
   below the FP32 threshold, so the sum is exact and every rank holds
-  the full logits; rank 0 samples.
+  the full logits; rank 0 samples. The placeholders report the local
+  GPU's host buffer type, so llama.cpp gives a split context the same
+  output buffer as a single GPU, page-locked when it can (and keeps its
+  CPU-resident weights in that memory too). With `{logits, in_place}`
+  in `erllama_tp_rank:seq_op/2` (opt-in, per rank; the ranks need not
+  agree) a decode whose logits the CUDA runtime reports as page-locked
+  is summed where llama.cpp copied it, with no copy to the device and
+  back; any other decode is staged as before.
 
 The devices are never registered with ggml: llama.cpp's default device
 selection would otherwise pick them up for ordinary loads. A rank stays
@@ -122,6 +129,17 @@ also has `decode/2` (every rank at once), `stats/1` (the reductions
 made, with their sizes in order, and what the placeholders reserve)
 and a single-GPU reference copy (`ref_load/3`, `ref_decode/2`); these
 are hidden from the docs.
+
+To see where a round's time goes across the ranks, read each rank's
+`{timings, Clear}` through `erllama_tp_rank:seq_op/2`
+(`erllama_nif:tp_timings/2`). Every rank keeps its last 4096 forwards,
+numbered alike on every rank, with monotonic clock readings for: the
+batch sent (rank 0) or reached by the follower's NIF, the decode start,
+the first in-graph reduction issued, the decode end, and the logits
+sum (start and end, with its copy, sum and copy-back phases added over
+its chunks). Each read also returns the host's realtime offset; the
+hosts' realtime clocks still differ by their own offset, so compare a
+stage across ranks only after estimating it.
 
 ## Serving a split model
 
