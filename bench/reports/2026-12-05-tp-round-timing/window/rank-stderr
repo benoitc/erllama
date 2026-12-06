@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Rank stderr (llama.cpp and NCCL logs) to a file, so the peer channel stays clean.
+exec "$@" 2>>"$HOME/erllama-tp/tp-timing-9e1c7ba/rank-logs/rank-$$.stderr"

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Rank 0 runs on this host: start it here instead of over ssh.
+if [ "$1" = gx10-fa8e.local ]; then
+  shift
+  exec /bin/sh -c "$*"
+fi
+exec /usr/bin/ssh "$@"

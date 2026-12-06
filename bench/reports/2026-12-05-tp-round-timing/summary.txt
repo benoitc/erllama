@@ -1,0 +1,93 @@
+rank 1 clock minus rank 0: 5163 us before the legs, 7529 us after
+
+1 users, in_place: 26.8 tok/s median over 4 legs (26.79 to 26.81), 2296 forwards
+  rank 1 command lag, clock-free: 1274.1 (p10 1037.4, p90 1447.4)
+  rank 1 command lag, realtime clocks: 1323.0 (p10 1080.8, p90 1511.4)
+  forward end skew, realtime clocks: 55.4
+  rank 0 command to decode start: 20.2
+  rank 0 decode start to first reduction issued: 178.3
+  rank 0 graph queued (decode start to end): 1666.5
+  rank 0 GPU wait (decode end to logits sum start): 51117.1
+  rank 0 logits copied to the device: 0.0
+  rank 0 logits summed: 367.3
+  rank 0 logits copied back: 0.0
+  rank 0 logits sum, all: 367.7
+  rank 0 forward, command to done: 53303.0
+  rank 1 command to decode start: 6.7
+  rank 1 decode start to first reduction issued: 278.0
+  rank 1 graph queued (decode start to end): 2427.2
+  rank 1 GPU wait (decode end to logits sum start): 49169.3
+  rank 1 logits copied to the device: 0.0
+  rank 1 logits summed: 374.5
+  rank 1 logits copied back: 0.0
+  rank 1 logits sum, all: 374.9
+  rank 1 forward, command to done: 52065.3
+
+1 users, staged: 26.81 tok/s median over 4 legs (26.76 to 26.81), 2296 forwards
+  rank 1 command lag, clock-free: 1266.4 (p10 1028.4, p90 1445.8)
+  rank 1 command lag, realtime clocks: 1328.5 (p10 1100.3, p90 1514.8)
+  forward end skew, realtime clocks: 69.6
+  rank 0 command to decode start: 20.2
+  rank 0 decode start to first reduction issued: 177.9
+  rank 0 graph queued (decode start to end): 1667.5
+  rank 0 GPU wait (decode end to logits sum start): 51062.5
+  rank 0 logits copied to the device: 33.2
+  rank 0 logits summed: 365.1
+  rank 0 logits copied back: 30.2
+  rank 0 logits sum, all: 429.7
+  rank 0 forward, command to done: 53318.3
+  rank 1 command to decode start: 6.6
+  rank 1 decode start to first reduction issued: 277.9
+  rank 1 graph queued (decode start to end): 2430.2
+  rank 1 GPU wait (decode end to logits sum start): 49109.8
+  rank 1 logits copied to the device: 35.6
+  rank 1 logits summed: 369.4
+  rank 1 logits copied back: 30.1
+  rank 1 logits sum, all: 436.6
+  rank 1 forward, command to done: 52068.3
+
+4 users, in_place: 48.54 tok/s median over 4 legs (48.47 to 48.77), 555 forwards
+  rank 1 command lag, clock-free: 1242.1 (p10 763.3, p90 1466.0)
+  rank 1 command lag, realtime clocks: 1373.4 (p10 907.0, p90 1595.9)
+  forward end skew, realtime clocks: 132.4
+  rank 0 command to decode start: 25.1
+  rank 0 decode start to first reduction issued: 249.6
+  rank 0 graph queued (decode start to end): 2993.4
+  rank 0 GPU wait (decode end to logits sum start): 112560.0
+  rank 0 logits copied to the device: 0.0
+  rank 0 logits summed: 659.0
+  rank 0 logits copied back: 0.0
+  rank 0 logits sum, all: 659.6
+  rank 0 forward, command to done: 116677.7
+  rank 1 command to decode start: 6.7
+  rank 1 decode start to first reduction issued: 331.9
+  rank 1 graph queued (decode start to end): 3276.3
+  rank 1 GPU wait (decode end to logits sum start): 111157.1
+  rank 1 logits copied to the device: 0.0
+  rank 1 logits summed: 656.4
+  rank 1 logits copied back: 0.0
+  rank 1 logits sum, all: 656.8
+  rank 1 forward, command to done: 115481.3
+
+4 users, staged: 48.52 tok/s median over 4 legs (47.82 to 49.31), 560 forwards
+  rank 1 command lag, clock-free: 1223.2 (p10 684.5, p90 1464.9)
+  rank 1 command lag, realtime clocks: 1360.5 (p10 831.7, p90 1600.5)
+  forward end skew, realtime clocks: 140.9
+  rank 0 command to decode start: 25.3
+  rank 0 decode start to first reduction issued: 248.3
+  rank 0 graph queued (decode start to end): 2998.5
+  rank 0 GPU wait (decode end to logits sum start): 112507.8
+  rank 0 logits copied to the device: 104.5
+  rank 0 logits summed: 783.1
+  rank 0 logits copied back: 98.4
+  rank 0 logits sum, all: 987.4
+  rank 0 forward, command to done: 116957.9
+  rank 1 command to decode start: 6.7
+  rank 1 decode start to first reduction issued: 333.1
+  rank 1 graph queued (decode start to end): 3290.3
+  rank 1 GPU wait (decode end to logits sum start): 110998.5
+  rank 1 logits copied to the device: 106.0
+  rank 1 logits summed: 780.6
+  rank 1 logits copied back: 98.6
+  rank 1 logits sum, all: 986.9
+  rank 1 forward, command to done: 115760.0
