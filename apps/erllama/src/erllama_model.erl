@@ -2955,15 +2955,16 @@ media_cap_ok(audio, Caps) ->
         _ -> false
     end.
 
-%% Decide whether this tick runs a media prefill: some request is
-%% media-pending, and it is the sole active request (mtmd eval
-%% cannot co-batch with other sequences' ticks). While others are
-%% active the media request just waits (its ops are skipped in
-%% build_op_list).
+%% Decide whether this tick runs a media prefill: only media-pending
+%% requests are active (mtmd eval cannot co-batch with other sequences'
+%% ticks). While a request is decoding, media requests just wait (their
+%% ops are skipped in build_op_list); when several wait, the lowest
+%% sequence goes first and the others wait for it to finish.
 maybe_media_tick(#data{req_table = Tab} = Data) ->
     Active = [R || R <- maps:values(Tab), not R#req.finishing],
-    case Active of
-        [#req{media_state = pending} = Req] ->
+    case [R || #req{media_state = pending} = R <- Active] of
+        [_ | _] = Pending when length(Pending) =:= length(Active) ->
+            [Req | _] = lists:keysort(#req.seq_id, Pending),
             {media, Req, Data};
         _ ->
             no

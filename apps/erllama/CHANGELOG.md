@@ -76,6 +76,10 @@ this project adheres to [Semantic Versioning](https://semver.org).
   before its second token. The count now starts from what the cache
   already holds.
 
+- Two requests with images or audio waiting at the same time no longer
+  stall the model. Each waited for the other to finish, so neither
+  started and the model kept spinning. They now run one after the other.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
