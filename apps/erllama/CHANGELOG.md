@@ -85,6 +85,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
   taken until the model was unloaded, so the model served one request
   fewer at a time. That sequence now returns to the pool.
 
+- A stream whose model process is killed or crashes unexpectedly now
+  ends with `{error, {model_down, Reason}}`. Before, the caller waited
+  forever, because only clean stops and the model's own failure paths
+  told streams they were over.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
