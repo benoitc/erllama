@@ -59,13 +59,18 @@ Use the coordinator's registered name and list follower nodes in rank order,
 starting at rank 1. The server discovers rank 0 through the coordinator.
 It uses the model and context options loaded by the ranks. If you also set
 `n_ctx`, `parallel`, `kv_unified`, or `n_gpu_layers` on the entry, match
-those settings to the ranks. A grouped model stays loaded by default.
+those settings to the ranks. A grouped model stays loaded: request and entry
+`keep_alive` values do not apply to it, and memory pressure never evicts it.
 
 You can now start and stream runs with the registered model name. If a rank
 exits, active runs fail with `{tp_rank_lost, Reason}` and the registry shows
 `status => lost`. To serve again, form a fresh generation and register the
-entry with that generation. Explicitly unloading a grouped model also stops
-rank 0. The registry file contains only the group declaration.
+entry with that generation. The server refuses to unload or remove a loaded
+grouped model, with `{error, {split_model, Id}}` (HTTP 409, code
+`split_model`), because stopping it stops rank 0 and loses the group. To free
+it, stop the rank releases. `erllama:unload/1` on the serving node still
+unloads it and stops rank 0. The registry file contains only the group
+declaration.
 
 ## Register a file you already have
 

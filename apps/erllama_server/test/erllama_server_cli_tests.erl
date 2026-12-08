@@ -89,6 +89,10 @@ error_messages_test() ->
     ),
     ?assertNotEqual(
         nomatch, binary:match(Msg({model_not_loaded, <<"m">>}), <<"model m is not loaded">>)
+    ),
+    ?assertNotEqual(
+        nomatch,
+        binary:match(Msg({split_model, <<"m">>}), <<"model m is split across a rank group">>)
     ).
 
 %% Client node names must not repeat across CLI processes started at

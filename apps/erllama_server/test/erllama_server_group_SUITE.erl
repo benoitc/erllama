@@ -7,8 +7,12 @@
 -export([
     all/0,
     serve_and_lose_rank/1,
+    unload_is_refused/1,
+    keep_alive_is_ignored/1,
+    eviction_skips_split_model/1,
     exercise/4,
     regenerate/3,
+    split_stays/5,
     start_link/1,
     load/3,
     init/1,
@@ -16,7 +20,8 @@
     handle_cast/2
 ]).
 
-all() -> [serve_and_lose_rank].
+all() ->
+    [serve_and_lose_rank, unload_is_refused, keep_alive_is_ignored, eviction_skips_split_model].
 
 serve_and_lose_rank(Config) ->
     Dir = ?config(priv_dir, Config),
@@ -30,6 +35,58 @@ serve_and_lose_rank(Config) ->
         %% starts on fresh ones.
         with_ranks(fun(N0, N1) -> ok = peer:call(S, ?MODULE, regenerate, [Path, N0, N1], 45000) end)
     end).
+
+%% Unloading a split model would stop rank 0 and lose the whole group:
+%% the server keeps it loaded whatever asks.
+unload_is_refused(Config) -> split_model_stays(unload, Config).
+keep_alive_is_ignored(Config) -> split_model_stays(keep_alive, Config).
+eviction_skips_split_model(Config) -> split_model_stays(evict, Config).
+
+split_model_stays(Case, Config) ->
+    Dir = filename:join(?config(priv_dir, Config), Case),
+    ok = filelib:ensure_path(Dir),
+    Path = filename:join(Dir, "vocab.gguf"),
+    ok = file:write_file(Path, vocab()),
+    with_peer("serve", fun(S, _) ->
+        with_ranks(fun(N0, N1) ->
+            ok = peer:call(S, ?MODULE, split_stays, [Case, Dir, Path, N0, N1], 45000)
+        end)
+    end).
+
+split_stays(Case, Dir, Path, N0, N1) ->
+    ok = application:set_env(erllama_server, data_dir, Dir),
+    ok = application:set_env(erllama_server, http, #{port => 0}),
+    {ok, _} = application:ensure_all_started(erllama_server),
+    #{id := Id, group := Group, register := Register, spec := Spec} = fixture(Path, N1),
+    {ok, _} = Register(maps:remove(draft_model, Group)),
+    _ = form(1, Path, N0, N1),
+    buffered(Spec),
+    ok = try_to_unload(Case, Id, Spec),
+    timer:sleep(300),
+    {ok, _} = erllama:whereis(Id),
+    {ok, #{status := ok, loaded := true}} = erllama_server_api:model(Id),
+    {ok, Ps} = erllama_server_api:ps(),
+    [#{managed := true, keep_alive := infinity}] = [P || #{id := I} = P <- Ps, I =:= Id],
+    [ready = maps:get(state, erpc:call(N, erllama_tp_rank_role, status, [])) || N <- [N0, N1]],
+    buffered(Spec).
+
+try_to_unload(unload, Id, _) ->
+    ?assertEqual({error, {split_model, Id}}, erllama_server_api:unload(Id)),
+    ?assertEqual({error, {split_model, Id}}, erllama_server_api:remove(Id)),
+    {ok, _} = application:ensure_all_started(inets),
+    Url = "http://127.0.0.1:" ++ integer_to_list(erllama_server_http:port()) ++ "/api/generate",
+    Body = json:encode(#{model => Id, prompt => <<>>, keep_alive => 0}),
+    {ok, {{_, 409, _}, _, Reply}} =
+        httpc:request(post, {Url, [], "application/json", Body}, [], [{body_format, binary}]),
+    ?assertMatch(#{<<"code">> := <<"split_model">>}, json:decode(Reply)),
+    ok;
+try_to_unload(keep_alive, Id, Spec) ->
+    {ok, Id} = erllama_server_api:load(Id, #{keep_alive => 0}),
+    buffered(Spec#{keep_alive => 0}),
+    ok;
+try_to_unload(evict, _, _) ->
+    ?assertEqual(none, erllama_server_models:evict_one()),
+    ok.
 
 with_ranks(Fun) ->
     with_peer("leader", fun(_, N0) -> with_peer("follower", fun(_, N1) -> Fun(N0, N1) end) end).

@@ -20,6 +20,12 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- A model split across a rank group is no longer unloaded by a short
+  keep-alive or by memory pressure, and an unload or remove request for it
+  is refused with a clear error (HTTP 409). Before, any of these stopped
+  the group for good: every request failed until all its releases were
+  restarted with a new generation.
+
 - When a rank of a ready split model fails, the serving node now kills the
   other rank releases. Before, a rank stuck waiting on its lost peer kept
   running and held its GPU until stopped by hand. Supervise the rank
