@@ -13,7 +13,8 @@
     different_world/1,
     different_version/1,
     stale_generation/1,
-    failed_load/1
+    failed_load/1,
+    stuck_rank_is_killed/1
 ]).
 -export([start_link/1, load/3, init/1, handle_call/3, handle_cast/2]).
 
@@ -26,7 +27,8 @@ all() ->
         different_world,
         different_version,
         stale_generation,
-        failed_load
+        failed_load,
+        stuck_rank_is_killed
     ].
 
 init_per_testcase(Case, Config) ->
@@ -125,9 +127,11 @@ configured_ranks(Config) ->
         end
      || P <- [P0, P1]
     ],
-    ok = peer:stop(P1),
-    ?assertMatch(#{state := lost, reason := {tp_rank_lost, 1, _}}, await(P0, lost)),
-    ?assertEqual(undefined, peer:call(P0, erlang, whereis, [?MODULE])).
+    %% A rank stopping normally (an unload) stops the others, killing no node.
+    ok = peer:call(P1, gen_server, stop, [?MODULE]),
+    ?assertMatch(#{state := lost, reason := {tp_rank_lost, 1, normal}}, await(P0, lost)),
+    ?assertEqual(undefined, peer:call(P0, erlang, whereis, [?MODULE])),
+    ?assertMatch(#{state := lost}, status(P1)).
 
 different_path(Config) -> mismatch(Config).
 different_options(Config) -> mismatch(Config).
@@ -165,6 +169,41 @@ failed_load(Config) ->
     boot(P1),
     [?assertMatch(#{state := lost, reason := load_failed}, await(P, lost)) || P <- [P0, P1]].
 
+%% Rank 1 stands for a rank stuck in a native collective: it ignores the
+%% shutdown its role sends. Losing rank 0's node must still end rank 1's.
+stuck_rank_is_killed(Config) ->
+    [P0, P1] = ?config(ranks, Config),
+    boot(P0),
+    boot(P1),
+    [#{state := ready} = await(P, ready) || P <- [P0, P1]],
+    S = ?config(serving, Config),
+    Key = {<<"g">>, 1},
+    ok = wait(fun() ->
+        {ok, Ready, undefined} = peer:call(S, erllama_tp_coordinator, snapshot, [
+            ?config(coord, Config), Key
+        ]),
+        map_size(Ready) =:= 2
+    end),
+    ok = peer:call(P1, gen_server, cast, [?MODULE, hang]),
+    Ref = monitor(process, P1),
+    ok = peer:cast(P0, erlang, halt, []),
+    receive
+        {'DOWN', Ref, process, P1, _} -> ok
+    after 10000 -> ct:fail({surviving_rank_node_still_up, status(P1)})
+    end.
+
+wait(F) -> wait(F, 250).
+wait(_, 0) ->
+    ct:fail(timed_out);
+wait(F, N) ->
+    case F() of
+        true ->
+            ok;
+        false ->
+            timer:sleep(20),
+            wait(F, N - 1)
+    end.
+
 status(P) -> peer:call(P, erllama_tp_rank_role, status, []).
 await(P, State) -> await(P, State, 500).
 await(P, State, 0) ->
@@ -190,4 +229,9 @@ handle_call({load, Path, Opts}, _, _) ->
         true -> {reply, {error, load_failed}, undefined};
         false -> {reply, ok, {Path, Opts}}
     end.
-handle_cast(_, S) -> {noreply, S}.
+handle_cast(hang, S) ->
+    process_flag(trap_exit, true),
+    timer:sleep(infinity),
+    {noreply, S};
+handle_cast(_, S) ->
+    {noreply, S}.

@@ -38,6 +38,13 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Fixed
 
+- A tensor-parallel group formed from each rank's application settings now
+  kills the other ranks' processes when one rank of a loaded group fails, as
+  a group watched by hand already did. Before, a rank waiting on its lost
+  peer inside a GPU collective kept its process and its GPU memory until
+  someone killed it. A rank that stops normally, as on unload, still stops
+  the others without killing them.
+
 - Concurrent requests share one decode tick. New admissions no longer queue
   redundant steps ahead of cancels and status calls.
 

@@ -339,13 +339,18 @@ NCCL_NET=Socket NCCL_SOCKET_IFNAME==enp1s0f0np0 \
 | a build without per-process communicators | `{error, not_supported}`; `erllama_tp:caps/0` reports it |
 | a failure inside a collective (a lost peer) | the backend aborts that rank's OS process, or the collective waits forever |
 | a rank blocked in a native call | ended by stopping its node; an Erlang timeout never ends a native call |
-| a rank lost while serving | the coordinator kills the other ranks; `erllama_model_tp` answers `{error, {tp_rank_lost, Why}}`, the model fails its requests once and stops; the serving VM is unaffected |
+| a rank lost while serving | the coordinator kills the other rank nodes (a normal exit stops them instead); `erllama_model_tp` answers `{error, {tp_rank_lost, Why}}`, the model fails its requests once and stops; the serving VM is unaffected |
 | rank 0 silent past `tp_call_timeout` (default 120 s) | the same, and rank 0 is killed |
 
-Watching the group is the coordinator's job (`erllama_tp_coordinator:watch/2`).
-When a rank exits abnormally, it kills the other rank nodes with
-`erllama_tp_rank:kill/1`, because a rank left in a collective with a
-lost peer never returns.
+Watching the group is the coordinator's job. When a rank exits
+abnormally, it kills the other rank nodes with `erllama_tp_rank:kill/1`,
+because a rank left in a collective with a lost peer never returns. A
+coordinator started without a group key watches the ranks passed to
+`erllama_tp_coordinator:watch/2`. A named coordinator, the one the
+server release starts, watches the ranks that enrolled from the
+`tp_rank` setting once every one of them has loaded; a rank lost before
+that leaves the others `lost` without killing them. It never kills its
+own node.
 
 After rank loss, form a new group and communicator under a new generation.
 
@@ -451,4 +456,3 @@ every bump.
   `Rank < World`), but only two hosts are verified, and four-host
   testing is open.
 - Metal.
-- Starting rank and serving roles from release configuration.

@@ -7,7 +7,9 @@ Form and watch one generation of a tensor-parallel group.
 Start the coordinator on the serving node. Pass `{call, Coord}` to
 each rank and use `watch/2` once all ranks have joined. Give each rank
 its own Erlang node: an abnormal rank exit terminates the remaining
-rank nodes so that a blocked native collective can finish.
+rank nodes so that a blocked native collective can finish. A named
+coordinator does the same for ranks enrolled from the `tp_rank`
+setting once every rank has loaded.
 
 After a failure, read `lost/1` for the first watched rank that exited.
 Stop the coordinator and create a new one for the next generation.
@@ -199,6 +201,7 @@ handle_info({'DOWN', Ref, process, Pid, Reason}, #state{members = Members, faile
     case [R || R := {M, P, _} <- Members, M =:= Ref, P =:= Pid] of
         [Rank] ->
             Why = erllama_tp_rank_role:loss_reason(Rank, Reason),
+            ok = kill_members(Reason, maps:remove(Rank, Members), S),
             {noreply, fail(Why, S#state{lost = {Pid, Reason}})};
         [] ->
             {noreply, S}
@@ -219,6 +222,17 @@ stop_remaining(normal, Others) ->
     ];
 stop_remaining(_, Others) ->
     [erllama_tp_rank:kill(P) || P <- Others].
+
+%% Once every rank has loaded, the others may be in a collective with the
+%% lost rank, which a shutdown never ends. A normal exit is an unload: the
+%% rank roles stop their ranks when told of the loss. Never this node.
+kill_members(normal, _, _) ->
+    ok;
+kill_members(_, Others, #state{ready = Ready, world = W}) when map_size(Ready) =:= W ->
+    _ = [erllama_tp_rank:kill(P) || _ := {_, P, _} <- Others, node(P) =/= node()],
+    ok;
+kill_members(_, _, _) ->
+    ok.
 
 fail(_, #state{failed = First} = S) when First =/= undefined -> S;
 fail(Why, #state{rounds = Rounds, timers = Timers, members = Members} = S) ->

@@ -18,6 +18,13 @@ this project adheres to [Semantic Versioning](https://semver.org).
   of the running requests and disturbed them. Load a separate embedding model
   to embed while generating.
 
+### Fixed
+
+- When a rank of a ready split model fails, the serving node now kills the
+  other rank releases. Before, a rank stuck waiting on its lost peer kept
+  running and held its GPU until stopped by hand. Supervise the rank
+  releases and restart them with the next generation.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
