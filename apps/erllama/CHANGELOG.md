@@ -47,6 +47,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
   context overflow or a refused rollback no longer stops the other machines.
   Every machine of a group must run the same erllama build.
 
+- Two mistakes in low-level calls no longer crash the whole Erlang VM.
+  Sampling a sequence whose last output was replaced by another call now
+  returns an error. A sequence id at or above the context's `n_seq_max`
+  is now refused as a bad argument; before, only negative ids were.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

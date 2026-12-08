@@ -99,6 +99,11 @@ typedef struct {
  * {error, stale_logits}. */
 #define ERLLAMA_LOGITS_STALE (-3)
 
+/* A sequence id the context holds. llama.cpp asserts on an id at or
+ * above its n_seq_max (KV cache, media helpers), which aborts the VM,
+ * so every NIF taking a sequence id checks it with this first. */
+#define erllama_seq_ok(c, seq) ((seq) >= 0 && (seq) < (c)->n_seq_max)
+
 #define ERLLAMA_GRAMMAR_CACHE_N 4
 
 /* One cached compiled grammar. `bytes` is an owned copy of the GBNF used
@@ -116,6 +121,9 @@ typedef struct erllama_context_s {
     pthread_mutex_t mu;
     int mu_inited;
     struct llama_context *ctx;     /* NULL after successful release */
+    /* llama_n_seq_max of `ctx', kept past its release: the bound of
+     * every sequence id a NIF accepts (erllama_seq_ok). */
+    int32_t n_seq_max;
     erllama_model_t *model_res;    /* keep_resource'd by new_context */
     /* Tensor parallelism, on the rank that serves (`tp_sink' option):
      * every decode batch and KV change is first sent to this process

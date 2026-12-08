@@ -299,12 +299,22 @@ int erllama_safe_sampler_free(struct llama_sampler *s) noexcept {
     }
 }
 
-// Returns the sampled token, or -1 on exception. Callers must verify
-// against the vocabulary size since -1 is a meaningful signal here.
+// Returns the sampled token, or -1 on exception or when row `idx' has
+// nothing to sample. Callers must verify against the vocabulary size
+// since -1 is a meaningful signal here.
 llama_token erllama_safe_sampler_sample(struct llama_sampler *s,
                                          struct llama_context *ctx,
                                          int32_t idx) noexcept {
     try {
+        // llama_sampler_sample falls back to the raw logits row and
+        // asserts it exists, which aborts the VM. In a Release build the
+        // same lookups return null for a row the last decode did not
+        // produce, so check them first.
+        if (llama_get_sampled_token_ith(ctx, idx) == LLAMA_TOKEN_NULL &&
+            !llama_get_sampled_probs_ith(ctx, idx) && !llama_get_sampled_logits_ith(ctx, idx) &&
+            !llama_get_logits_ith(ctx, idx)) {
+            return (llama_token) -1;
+        }
         return llama_sampler_sample(s, ctx, idx);
     } catch (...) {
         return (llama_token) -1;

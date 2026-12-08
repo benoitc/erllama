@@ -250,8 +250,7 @@ ERL_NIF_TERM nif_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
             return enif_make_badarg(env);
         }
         int seq_id;
-        if (!enif_get_int(env, outer[0], &seq_id) ||
-            seq_id < 0 || seq_id >= ERLLAMA_N_SEQ_MAX_CAP) {
+        if (!enif_get_int(env, outer[0], &seq_id) || !erllama_seq_ok(c, seq_id)) {
             free_step_ops(ops, parsed);
             return enif_make_badarg(env);
         }
@@ -946,8 +945,7 @@ ERL_NIF_TERM nif_spec_step(ErlNifEnv *env, int argc,
         return enif_make_badarg(env);
     }
     int seq_id;
-    if (!enif_get_int(env, argv[2], &seq_id) || seq_id < 0 ||
-        seq_id >= ERLLAMA_N_SEQ_MAX_CAP) {
+    if (!enif_get_int(env, argv[2], &seq_id) || !erllama_seq_ok(c, seq_id)) {
         return enif_make_badarg(env);
     }
     llama_token *draft = NULL;
@@ -1277,8 +1275,7 @@ ERL_NIF_TERM nif_media_prefill(ErlNifEnv *env, int argc,
         }
     }
     int seq_id;
-    if (!enif_get_int(env, argv[4], &seq_id) || seq_id < 0 ||
-        seq_id >= ERLLAMA_N_SEQ_MAX_CAP) {
+    if (!enif_get_int(env, argv[4], &seq_id) || !erllama_seq_ok(c, seq_id)) {
         return enif_make_badarg(env);
     }
     int add_special = 1;
@@ -1466,6 +1463,11 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
         }
         for (int32_t i = 0; i < n; i++) {
             const int32_t *row = p + 1 + 4 * (size_t) i;
+            if (!erllama_seq_ok(c, row[2])) {
+                erllama_batch_free(batch);
+                pthread_mutex_unlock(&c->mu);
+                return enif_make_badarg(env);
+            }
             batch.rows[i] = (struct erllama_batch_row) {row[0], row[1], row[2], row[3] != 0};
         }
         batch.n_tokens = n;
@@ -1478,7 +1480,7 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
         }
     } else if (strcmp(op, "seq_rm") == 0 && arity == 5) {
         int seq, p0, p1, expected;
-        if (!enif_get_int(env, cmd[1], &seq) || !enif_get_int(env, cmd[2], &p0) ||
+        if (!enif_get_int(env, cmd[1], &seq) || !erllama_seq_ok(c, seq) || !enif_get_int(env, cmd[2], &p0) ||
             !enif_get_int(env, cmd[3], &p1) || !enif_get_int(env, cmd[4], &expected)) {
             pthread_mutex_unlock(&c->mu);
             return enif_make_badarg(env);
@@ -1501,7 +1503,8 @@ ERL_NIF_TERM nif_tp_follow(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
         erllama_mtp_target_nextn(c->ctx, on);
     } else if (strcmp(op, "seq_cp") == 0 && arity == 3) {
         int src, dst;
-        if (!enif_get_int(env, cmd[1], &src) || !enif_get_int(env, cmd[2], &dst)) {
+        if (!enif_get_int(env, cmd[1], &src) || !enif_get_int(env, cmd[2], &dst) || !erllama_seq_ok(c, src) ||
+            !erllama_seq_ok(c, dst)) {
             pthread_mutex_unlock(&c->mu);
             return enif_make_badarg(env);
         }
@@ -1530,7 +1533,7 @@ ERL_NIF_TERM nif_tp_nll(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     erllama_context_t *c;
     int seq;
     if (!enif_get_resource(env, argv[0], CTX_RT, (void **) &c) || !enif_get_int(env, argv[1], &seq) ||
-        seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP) {
+        !erllama_seq_ok(c, seq)) {
         return enif_make_badarg(env);
     }
     llama_token *tokens = NULL;
@@ -1649,7 +1652,7 @@ ERL_NIF_TERM nif_tp_decode_seq(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv
     erllama_context_t *c;
     int seq;
     if (!enif_get_resource(env, argv[0], CTX_RT, (void **) &c) || !enif_get_int(env, argv[1], &seq) ||
-        seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP) {
+        !erllama_seq_ok(c, seq)) {
         return enif_make_badarg(env);
     }
     int all = enif_is_identical(argv[3], enif_make_atom(env, "true"));

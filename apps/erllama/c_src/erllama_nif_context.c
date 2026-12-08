@@ -387,6 +387,10 @@ ERL_NIF_TERM nif_new_context(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]
     }
     res->mu_inited = 1;
     res->ctx = ctx;
+    /* Clamped so per_seq[] bounds every accepted id, whatever the
+     * context reports. */
+    uint32_t n_seq_max = llama_n_seq_max(ctx);
+    res->n_seq_max = (int32_t) (n_seq_max < ERLLAMA_N_SEQ_MAX_CAP ? n_seq_max : ERLLAMA_N_SEQ_MAX_CAP);
     res->model_res = m;
     res->decode_budget_ns = decode_budget_ns;
     if (tp_sink_set) {

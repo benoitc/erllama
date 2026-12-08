@@ -438,7 +438,7 @@ ERL_NIF_TERM nif_mtp_step(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
     if (!enif_get_resource(env, argv[0], CTX_RT, (void **) &c) ||
         !enif_get_resource(env, argv[1], SAMPLER_RT, (void **) &s) ||
         !enif_get_resource(env, argv[2], MTP_RT, (void **) &r) || !enif_get_int(env, argv[3], &seq) ||
-        seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP || !enif_get_int(env, argv[4], &max_draft) ||
+        !erllama_seq_ok(c, seq) || !enif_get_int(env, argv[4], &max_draft) ||
         max_draft < 0 || max_draft > ERLLAMA_MTP_MAX_DRAFT) {
         return enif_make_badarg(env);
     }
@@ -640,7 +640,7 @@ ERL_NIF_TERM nif_mtp_step_batch(ErlNifEnv *env, int argc, const ERL_NIF_TERM arg
             int seq;
             if (!enif_get_list_cell(env, tail, &head, &tail) || !enif_get_tuple(env, head, &arity, &t) ||
                 (arity != 3 && arity != 4) || !enif_get_resource(env, t[0], SAMPLER_RT, (void **) &smp[i]) ||
-                !enif_get_int(env, t[1], &seq) || seq < 0 || seq >= ERLLAMA_N_SEQ_MAX_CAP) {
+                !enif_get_int(env, t[1], &seq) || !erllama_seq_ok(c, seq)) {
                 return enif_make_badarg(env);
             }
             for (unsigned int j = 0; j < i; j++) {
