@@ -3657,11 +3657,16 @@ apply_step_results([{{SeqId, {prefill, Slice}}, Result} | T], Data) ->
     %% Cold save fires only on the transition from cursor non-empty
     %% to cursor empty: at that point the seq's KV holds exactly the
     %% trimmed prefix that cold_save_split selected, and the
-    %% remainder rotates back into prefill_cursor.
+    %% remainder rotates back into prefill_cursor. Continued saves
+    %% count from what the cache already holds: the last boundary
+    %% saved, or the prefix a warm admission restored.
     Req2 =
         case NewCursor of
-            undefined -> maybe_fire_cold_save(Req1#req{last_save_at = 0}, Data);
-            _ -> Req1
+            undefined ->
+                Saved = max(Req1#req.last_save_at, Req1#req.cache_hit_prefix_len),
+                maybe_fire_cold_save(Req1#req{last_save_at = Saved}, Data);
+            _ ->
+                Req1
         end,
     Req3 = prefill_result(Result, Req2, Data),
     apply_step_results(T, put_req(Data, Req3));

@@ -457,6 +457,44 @@ continued_save_fires_during_long_generation_test() ->
         end
     ).
 
+%% The cold ladder saves at its last boundary (8 of the 12 prompt
+%% tokens, after the trim and alignment) and the remainder then drains:
+%% the continued-save count starts from that save, so the first
+%% decoded tokens do not save the whole context again.
+first_token_does_not_save_after_a_cold_remainder_test() ->
+    with_model(
+        #{continued_interval => 8, boundary_trim_tokens => 2, boundary_align_tokens => 4},
+        fun(_Cfg) ->
+            Before = maps:get(saves_continued, erllama_cache:get_counters()),
+            {ok, #{generated := [_, _, _]}} = erllama_model:complete(
+                <<"test_model">>, long_prompt(), #{response_tokens => 3}
+            ),
+            ?assertEqual(Before, maps:get(saves_continued, erllama_cache:get_counters()))
+        end
+    ).
+
+%% A partial hit restores a cached prefix (8 tokens) and prefills the
+%% rest: the continued-save count starts from the restored prefix, not
+%% from zero, so 16 tokens do not reach the interval of 10.
+first_token_does_not_save_after_a_warm_prefix_test() ->
+    with_model(
+        #{continued_interval => 10, boundary_trim_tokens => 2, boundary_align_tokens => 4},
+        fun(_Cfg) ->
+            {ok, _} = erllama_model:complete(
+                <<"test_model">>, long_prompt(), #{response_tokens => 1}
+            ),
+            Before = erllama_cache:get_counters(),
+            {ok, #{generated := [_, _]} = R} = erllama_model:complete(
+                <<"test_model">>, <<(long_prompt())/binary, " 13 14">>, #{response_tokens => 2}
+            ),
+            ?assertNotEqual(cold, maps:get(cache_hit_kind, R)),
+            ?assertEqual(
+                maps:get(saves_continued, Before),
+                maps:get(saves_continued, erllama_cache:get_counters())
+            )
+        end
+    ).
+
 %% A speculative round commits several tokens at once, and when it
 %% returns the KV holds all of them. A continued save inside the round
 %% would key fewer tokens than the cells it packs, so it waits for the

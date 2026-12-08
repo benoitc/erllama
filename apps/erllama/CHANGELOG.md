@@ -69,6 +69,13 @@ this project adheres to [Semantic Versioning](https://semver.org).
   state, so a later request reusing it as a prefix could read past it.
   Saves now wait for the end of the round.
 
+- A long prompt no longer triggers a full checkpoint right after the
+  first generated tokens. When prefill ended, the count of tokens already
+  saved went back to zero, so a prompt of 2,047 tokens or more (and any
+  warm or multi-turn request of that size) was saved again in full
+  before its second token. The count now starts from what the cache
+  already holds.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
