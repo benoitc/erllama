@@ -121,6 +121,8 @@ api_error(P, {model_file_missing, M}) ->
     err(P, 404, [<<"the file of model '">>, to_bin(M), <<"' is missing">>], <<"model">>);
 api_error(P, no_default_model) ->
     err(P, 400, <<"model is required (no default model is set)">>, <<"model">>);
+api_error(P, {embedding_failed, busy}) ->
+    err(P, 503, <<"the model is generating; retry the embedding when it is idle">>, <<"model">>);
 api_error(P, too_many_runs) ->
     err(P, 429, <<"the server is running its maximum number of requests; retry later">>);
 api_error(P, {invalid_option, K}) ->

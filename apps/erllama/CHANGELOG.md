@@ -52,6 +52,17 @@ this project adheres to [Semantic Versioning](https://semver.org).
   returns an error. A sequence id at or above the context's `n_seq_max`
   is now refused as a bad argument; before, only negative ids were.
 
+- An embedding no longer depends on what was embedded before. Every
+  embedding call used to leave its tokens in the context, so the next one
+  was computed after them. An embedding requested while the model is
+  generating now returns `{error, busy}` instead of disturbing the
+  requests in flight.
+
+- A sequence whose last output another call replaced now always answers
+  `{error, stale_logits}` when sampled, after embeddings, failed decodes
+  and the single-sequence `prefill/2` and `decode_one/1` too. Before,
+  some of these sampled another sequence's output.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

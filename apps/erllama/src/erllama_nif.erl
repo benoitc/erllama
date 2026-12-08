@@ -396,7 +396,10 @@ apply_chat_template(Model, Request) when is_map(Request) ->
     nif_apply_chat_template(Model, Request).
 
 %% Decode a token list and read the per-sequence pooled embedding
-%% vector. The context must have been opened with `embeddings => true`.
+%% vector. The tokens are decoded alone on sequence 0 from position 0,
+%% so sequence 0 must be empty (`{error, busy}` otherwise); their cells
+%% are removed afterwards and the context's `embeddings` option is
+%% restored. Every sequence must decode again before it samples.
 -spec embed(context_ref(), [token_id()]) ->
     {ok, [float()]} | {error, atom()}.
 embed(Ctx, Tokens) when is_list(Tokens) ->

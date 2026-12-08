@@ -69,6 +69,7 @@ ERL_NIF_TERM atom_deferred;
 ERL_NIF_TERM atom_exception;
 ERL_NIF_TERM atom_no_logits;
 ERL_NIF_TERM atom_stale_logits;
+ERL_NIF_TERM atom_busy;
 ERL_NIF_TERM atom_no_template;
 ERL_NIF_TERM atom_template_failed;
 ERL_NIF_TERM atom_grammar_failed;
@@ -318,6 +319,7 @@ static int load(ErlNifEnv *env, void **priv_data, ERL_NIF_TERM load_info) {
     atom_exception = enif_make_atom(env, "exception");
     atom_no_logits = enif_make_atom(env, "no_logits");
     atom_stale_logits = enif_make_atom(env, "stale_logits");
+    atom_busy = enif_make_atom(env, "busy");
     atom_no_template = enif_make_atom(env, "no_template");
     atom_template_failed = enif_make_atom(env, "template_failed");
     atom_grammar_failed = enif_make_atom(env, "grammar_failed");

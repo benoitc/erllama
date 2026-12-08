@@ -29,6 +29,7 @@
     concurrency_limit/1,
     run_limit_is_429/1,
     embeddings_share_the_run_limit/1,
+    embedding_a_generating_model_is_503/1,
     a_slot_is_freed_with_its_holder/1,
     disconnect_cancels_the_run/1,
     load_on_demand_and_keep_alive/1,
@@ -80,6 +81,7 @@ all() ->
         concurrency_limit,
         run_limit_is_429,
         embeddings_share_the_run_limit,
+        embedding_a_generating_model_is_503,
         a_slot_is_freed_with_its_holder,
         disconnect_cancels_the_run,
         load_on_demand_and_keep_alive,
@@ -461,6 +463,29 @@ embeddings_share_the_run_limit(Config) ->
     {200, _} = post(Config, <<"/v1/embeddings">>, Embed),
     %% The embedding gave its slot back.
     {200, _} = post(Config, <<"/v1/chat/completions">>, chat(<<"x">>)).
+
+%% An embedding decodes on the context the model generates on: while a
+%% run generates on that model it answers 503, once it ends 200.
+embedding_a_generating_model_is_503(Config) ->
+    Self = self(),
+    _ = spawn(fun() ->
+        Self !
+            {first,
+                post(
+                    Config,
+                    <<"/v1/chat/completions">>,
+                    chat(<<"x">>, #{<<"model">> => <<"slow">>, <<"max_tokens">> => 40})
+                )}
+    end),
+    ok = wait(fun() -> erllama:status(<<"slow">>) =:= {ok, generating} end),
+    Embed = #{<<"model">> => <<"slow">>, <<"input">> => <<"a b">>},
+    {503, Body} = post(Config, <<"/v1/embeddings">>, Embed),
+    ?assertMatch(#{<<"error">> := #{<<"param">> := <<"model">>}}, decode(Body)),
+    receive
+        {first, {200, _}} -> ok
+    after 30000 -> ct:fail(first_request_did_not_finish)
+    end,
+    {200, _} = post(Config, <<"/v1/embeddings">>, Embed).
 
 %% A slot whose holder exits is freed: no leak if a request handler
 %% crashes while it embeds.

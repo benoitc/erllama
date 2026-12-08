@@ -1232,6 +1232,29 @@ model_info_available_seqs_decrements_with_inflight_test_() ->
         end)
     end}.
 
+%% An embedding decodes on the context requests generate on: refused
+%% while one is in flight, served once it ends.
+embed_is_busy_while_a_request_generates_test_() ->
+    {timeout, 30, fun() ->
+        with_model(#{}, #{step_delay_ms => 50}, fun(_Cfg) ->
+            {ok, Ref} = erllama_model:infer(
+                <<"test_model">>,
+                prompt_tokens(long_prompt()),
+                #{response_tokens => 1000},
+                self()
+            ),
+            wait_first_token(Ref),
+            ?assertEqual({error, busy}, erllama_model:embed(<<"test_model">>, [1, 2, 3])),
+            ?assertEqual({error, busy}, erllama_model:embed_batch(<<"test_model">>, [[1, 2, 3]])),
+            ok = erllama_model:cancel(Ref),
+            receive
+                {erllama, Ref, {done, _}} -> ok
+            after 5000 -> erlang:error(timeout_drain)
+            end,
+            ?assertMatch({ok, [_ | _]}, erllama_model:embed(<<"test_model">>, [1, 2, 3]))
+        end)
+    end}.
+
 reset_session_unknown_returns_not_found_test() ->
     with_model(#{}, fun(_Cfg) ->
         ?assertEqual(
