@@ -120,8 +120,10 @@ decode(Pid, Tokens) -> gen_server:call(Pid, {decode, Tokens}, infinity).
 %% the first Keep positions), `{pos_max, Seq}', `{diag, arm | read |
 %% perf | nextn1 | nextn0}' (erllama_nif:ctx_diag/2), `{nll, Seq,
 %% Tokens, Targets}' (erllama_nif:tp_nll/4), `{profile, Bool}'
-%% (erllama_nif:tp_profile/2; stats/1 reports the sums). Returns `{Ms,
-%% Result}'.
+%% (erllama_nif:tp_profile/2; stats/1 reports the sums). Two need no
+%% context, so they also apply on the serving rank: `{logits, in_place |
+%% staged}' (erllama_nif:tp_logits/2) and `{timings, Clear}'
+%% (erllama_nif:tp_timings/2, this rank's own). Returns `{Ms, Result}'.
 -doc false.
 -spec seq_op(pid(), tuple()) -> {number(), term()}.
 seq_op(Pid, Op) -> gen_server:call(Pid, {seq_op, Op}, infinity).
@@ -228,8 +230,8 @@ handle_call({load, Path, Opts}, _From, S) ->
     load_share(Path, Opts, S);
 handle_call({decode, Tokens}, _From, #state{ctx = C} = S) when C =/= undefined ->
     {reply, erllama_nif:tp_decode(C, Tokens), S};
-handle_call({seq_op, Op}, _From, #state{ctx = C, handle = H} = S) when C =/= undefined ->
-    {reply, timed(fun() -> seq_op_ctx(C, H, Op) end), S};
+handle_call({seq_op, Op}, _From, S) ->
+    rank_seq_op(Op, S);
 handle_call({hosting, Req}, _From, S) ->
     hosting(Req, S);
 handle_call(follow_stats, _From, #state{seq = Seq, stale = St, duplicates = D} = S) ->
@@ -491,6 +493,15 @@ follow_kv({kv_pack, _SeqId, _Tag, _To}, #state{drop_kv_pack = true} = S) ->
 follow_kv(Cmd, #state{ctx = C, rank = R} = S) ->
     ok = erllama_tp_checkpoint:answer(Cmd, C, R),
     S.
+
+rank_seq_op({logits, Mode}, #state{handle = H} = S) ->
+    {reply, timed(fun() -> erllama_nif:tp_logits(H, Mode) end), S};
+rank_seq_op({timings, Clear}, #state{handle = H} = S) ->
+    {reply, timed(fun() -> erllama_nif:tp_timings(H, Clear) end), S};
+rank_seq_op(Op, #state{ctx = C, handle = H} = S) when C =/= undefined ->
+    {reply, timed(fun() -> seq_op_ctx(C, H, Op) end), S};
+rank_seq_op(_Op, S) ->
+    {reply, {error, not_loaded}, S}.
 
 seq_op_ctx(_C, H, {profile, On}) -> erllama_nif:tp_profile(H, On);
 seq_op_ctx(C, _H, {decode, Seq, Tokens, All}) -> erllama_nif:tp_decode_seq(C, Seq, Tokens, All);

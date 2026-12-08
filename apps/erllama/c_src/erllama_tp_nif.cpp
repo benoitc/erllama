@@ -52,6 +52,10 @@
 #include "ggml-backend-impl.h"
 #include "erllama_safe.h"
 
+#ifdef ERLLAMA_TP_CUDA
+#include <cuda_runtime_api.h>
+#endif
+
 namespace {
 
 ErlNifResourceType *TP_BRIDGE_RT = nullptr;
@@ -217,6 +221,38 @@ struct logits_staging : tensor_scope {
 
 struct tp_group;
 
+/* One forward of the rank's split context: host monotonic clock
+ * readings in nanoseconds (0 for a stage the forward did not reach),
+ * and the time the logits sum spent in each phase, added over its
+ * chunks. */
+enum tp_stage {
+    TP_STAGE_CMD = 0,      /* rank 0: before sending the batch; others: the command reached the NIF */
+    TP_STAGE_DECODE,       /* before llama_decode */
+    TP_STAGE_FIRST_REDUCE, /* the first in-graph reduction was issued */
+    TP_STAGE_DECODED,      /* llama_decode returned */
+    TP_STAGE_LOGITS,       /* before the output logits are summed over the ranks */
+    TP_STAGE_DONE,         /* the summed logits are in the host buffer */
+    TP_STAGES
+};
+static_assert((int) ERLLAMA_TP_STAGE_DECODE == (int) TP_STAGE_DECODE &&
+                  (int) ERLLAMA_TP_STAGE_DECODED == (int) TP_STAGE_DECODED,
+              "the stage numbers in erllama_tp_nif.h follow tp_stage");
+
+struct tp_timing {
+    uint64_t index = 0;
+    int32_t rows = 0;
+    int32_t in_place = 0;
+    uint32_t reductions = 0;
+    uint32_t logits_chunks = 0;
+    int64_t t[TP_STAGES] = {0};
+    /* Copying the logits to the device, the sum, copying them back. */
+    int64_t logits_copy_ns = 0;
+    int64_t logits_sum_ns = 0;
+    int64_t logits_back_ns = 0;
+};
+
+constexpr size_t TP_TIMINGS_MAX = 4096;
+
 struct tp_rank {
     pthread_mutex_t mu;
     ggml_backend_t backend = nullptr;
@@ -231,7 +267,40 @@ struct tp_rank {
     tp_group *group = nullptr;
     /* Models loaded on the group: the rank stays open while any lives. */
     std::atomic<int> models{0};
+    /* The group's host buffer type is page-locked memory (set when the
+     * group is created, see tp_group): a decode's logits may then be in
+     * memory the communicator can address. */
+    std::atomic<bool> pinned_output{false};
+    /* Opt-in: sum a decode's logits where llama.cpp wrote them when they
+     * are page-locked, instead of through a device staging copy. */
+    std::atomic<bool> logits_in_place{false};
+    /* The forward being timed (written by the decoding thread only, the
+     * one that issues the in-graph reductions) and the last
+     * TP_TIMINGS_MAX finished ones, oldest first from `timings_head'. */
+    bool timing_open = false;
+    tp_timing timing;
+    std::mutex timings_mu;
+    std::vector<tp_timing> timings;
+    size_t timings_head = 0;
+    uint64_t timings_next = 0;
+    uint64_t timings_dropped = 0;
 };
+
+int64_t clock_ns(clockid_t clock) {
+    struct timespec ts;
+    clock_gettime(clock, &ts);
+    return (int64_t) ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+int64_t mono_ns() {
+    return clock_ns(CLOCK_MONOTONIC);
+}
+
+void timing_mark(tp_rank *r, tp_stage s) {
+    if (r->timing_open && r->timing.t[s] == 0) {
+        r->timing.t[s] = mono_ns();
+    }
+}
 
 void group_free(tp_group *g);
 
@@ -490,8 +559,10 @@ ggml_backend_buffer_type_t p_buft(ggml_backend_dev_t d) { return &dc(d)->g->ph_b
 bool p_supports_op(ggml_backend_dev_t, const struct ggml_tensor *) { return true; }
 bool p_supports_buft(ggml_backend_dev_t d, ggml_backend_buffer_type_t b) { return b == &dc(d)->g->ph_buft; }
 
+/* The local GPU's host buffer type: the split device offers a host
+ * buffer type only when every one of its devices offers the same. */
 const struct ggml_backend_device_i PLACEHOLDER_I = {
-    w_name, p_desc, w_memory, w_type, p_props, p_init, p_buft, nullptr, nullptr,
+    w_name, p_desc, w_memory, w_type, p_props, p_init, p_buft, w_host_buft, nullptr,
     p_supports_op, p_supports_buft, nullptr, nullptr, nullptr, nullptr,
 };
 
@@ -537,6 +608,10 @@ bool comm_allreduce(void *ctx, struct ggml_tensor **tensors) {
     /* The communicator serves one caller at a time: a reduction from
      * another process of this node (erllama_tp:reduce/2) waits. */
     pthread_mutex_lock(&r->mu);
+    timing_mark(r, TP_STAGE_FIRST_REDUCE);
+    if (r->timing_open) {
+        r->timing.reductions++;
+    }
     bool ok = false;
     if (r->comm && g->skip.load()) {
         ok = true;
@@ -600,6 +675,25 @@ void *tp_reg_proc(ggml_backend_reg_t, const char *name) {
 
 const struct ggml_backend_reg_i REG_I = {reg_name, reg_count, reg_dev, tp_reg_proc};
 
+/* Whether buffers of `buft' can be page-locked host memory the GPU can
+ * address: the CUDA backend's host type, unless that backend was told
+ * to use ordinary memory. A buffer of that type may still be ordinary
+ * memory (pinned_device_ptr checks each one). */
+bool host_buft_is_pinned(ggml_backend_buffer_type_t buft) {
+#ifdef ERLLAMA_TP_CUDA
+    if (!buft || !ggml_backend_buft_is_host(buft) || getenv("GGML_CUDA_NO_PINNED") != nullptr) {
+        return false;
+    }
+    const char *name = ggml_backend_buft_name(buft);
+    const size_t n = name ? strlen(name) : 0;
+    return n > 5 && strcmp(name + n - 5, "_Host") == 0;
+#else
+    /* Without the CUDA runtime no buffer can be checked. */
+    (void) buft;
+    return false;
+#endif
+}
+
 tp_group *group_new(tp_rank *r, ggml_backend_dev_t local) {
     auto *g = new tp_group();
     g->rank = r;
@@ -621,6 +715,10 @@ tp_group *group_new(tp_rank *r, ggml_backend_dev_t local) {
     }
     /* Any placeholder: the one after this rank's slot. */
     g->ph_buft.device = &g->devs[(size_t) ((g->slot + 1) % g->world)];
+    /* The placeholders report the local GPU's host buffer type, so the
+     * split device has one and llama.cpp allocates the context's output
+     * buffer from it, as on a single GPU. */
+    r->pinned_output = host_buft_is_pinned(ggml_backend_dev_host_buffer_type(local));
     return g;
 }
 
@@ -662,13 +760,73 @@ bool reduce_logits_f32(tp_rank *r, float *data, size_t n) {
         view.nb[dim] = n * sizeof(float);
     }
     view.flags |= GGML_TENSOR_FLAG_COMPUTE;
+    const int64_t t0 = mono_ns();
     ggml_backend_tensor_set(&view, data, 0, n * sizeof(float));
+    const int64_t t1 = mono_ns();
     ggml_tensor *local[] = {&view};
     if (!r->allreduce_f32(r->comm, local)) {
         return false;
     }
     ggml_backend_synchronize(r->backend);
+    const int64_t t2 = mono_ns();
     ggml_backend_tensor_get(&view, data, 0, n * sizeof(float));
+    if (r->timing_open) {
+        r->timing.logits_chunks++;
+        r->timing.logits_copy_ns += t1 - t0;
+        r->timing.logits_sum_ns += t2 - t1;
+        r->timing.logits_back_ns += mono_ns() - t2;
+    }
+    return true;
+}
+
+/* The device address of `n' floats at `data' when they are in
+ * page-locked host memory the GPU can address, else null. llama.cpp
+ * falls back to ordinary memory when it cannot lock its output buffer,
+ * so this asks the CUDA runtime about the buffer itself. */
+float *pinned_device_ptr(float *data, size_t n) {
+#ifdef ERLLAMA_TP_CUDA
+    cudaPointerAttributes first{}, last{};
+    if (cudaPointerGetAttributes(&first, data) != cudaSuccess ||
+        cudaPointerGetAttributes(&last, data + n - 1) != cudaSuccess) {
+        (void) cudaGetLastError();
+        return nullptr;
+    }
+    if (first.type != cudaMemoryTypeHost || last.type != cudaMemoryTypeHost || !first.devicePointer ||
+        last.devicePointer != static_cast<float *>(first.devicePointer) + (n - 1)) {
+        return nullptr;
+    }
+    return static_cast<float *>(first.devicePointer);
+#else
+    (void) data;
+    (void) n;
+    return nullptr;
+#endif
+}
+
+/* reduce_logits_f32 on `n' floats whose page-locked host memory the GPU
+ * addresses at `dev' (pinned_device_ptr): the communicator reads and
+ * writes them there, so there is no copy to the device and back. */
+bool reduce_logits_pinned(tp_rank *r, float *dev, size_t n) {
+    ggml_tensor view{};
+    view.type = GGML_TYPE_F32;
+    view.ne[0] = (int64_t) n;
+    view.nb[0] = sizeof(float);
+    for (int dim = 1; dim < GGML_MAX_DIMS; ++dim) {
+        view.ne[dim] = 1;
+        view.nb[dim] = n * sizeof(float);
+    }
+    view.data = dev;
+    view.flags = GGML_TENSOR_FLAG_COMPUTE;
+    const int64_t t0 = mono_ns();
+    ggml_tensor *local[] = {&view};
+    if (!r->allreduce_f32(r->comm, local)) {
+        return false;
+    }
+    ggml_backend_synchronize(r->backend);
+    if (r->timing_open) {
+        r->timing.logits_chunks++;
+        r->timing.logits_sum_ns += mono_ns() - t0;
+    }
     return true;
 }
 
@@ -1074,9 +1232,11 @@ static int reduce_logits_chunked(tp_rank *r, float *data, size_t n) {
     return rc;
 }
 
-/* All ranks supply the same number of FP32 output scores. */
-extern "C" int erllama_tp_reduce_host(void *keep, float *data, size_t n) {
-    auto *r = static_cast<tp_rank *>(keep);
+/* All ranks supply the same number of FP32 output scores. With `dev'
+ * (pinned_device_ptr of `data') they are summed where they are; every
+ * rank issues the same reductions either way, so the ranks need not
+ * agree on where their scores live. */
+static int reduce_host(tp_rank *r, float *data, size_t n, float *dev) {
     if (n == 0) {
         return 0;
     }
@@ -1091,7 +1251,8 @@ extern "C" int erllama_tp_reduce_host(void *keep, float *data, size_t n) {
             constexpr size_t max_elements = (size_t{4} * 1024 * 1024) / sizeof(float);
             rc = 0;
             for (size_t off = 0; off < n; off += max_elements) {
-                if (!reduce_logits_f32(r, data + off, std::min(n - off, max_elements))) {
+                const size_t len = std::min(n - off, max_elements);
+                if (!(dev ? reduce_logits_pinned(r, dev + off, len) : reduce_logits_f32(r, data + off, len))) {
                     rc = -1;
                     break;
                 }
@@ -1104,6 +1265,59 @@ extern "C" int erllama_tp_reduce_host(void *keep, float *data, size_t n) {
     }
     pthread_mutex_unlock(&r->mu);
     return rc;
+}
+
+extern "C" int erllama_tp_reduce_host(void *keep, float *data, size_t n) {
+    return reduce_host(static_cast<tp_rank *>(keep), data, n, nullptr);
+}
+
+/* `data' is the context's own logits buffer. With `{logits, in_place}'
+ * and that buffer page-locked, it is summed where it is. */
+extern "C" int erllama_tp_reduce_logits(void *keep, float *data, size_t n) {
+    auto *r = static_cast<tp_rank *>(keep);
+    float *dev = n > 0 && r->pinned_output.load() && r->logits_in_place.load() ? pinned_device_ptr(data, n) : nullptr;
+    if (r->timing_open) {
+        r->timing.in_place = dev ? 1 : 0;
+    }
+    timing_mark(r, TP_STAGE_LOGITS);
+    const int rc = reduce_host(r, data, n, dev);
+    timing_mark(r, TP_STAGE_DONE);
+    return rc;
+}
+
+extern "C" void erllama_tp_timing_begin(void *keep, int64_t cmd_ns, int32_t rows) {
+    auto *r = static_cast<tp_rank *>(keep);
+    r->timing = tp_timing{};
+    r->timing.rows = rows;
+    r->timing.t[TP_STAGE_CMD] = cmd_ns ? cmd_ns : mono_ns();
+    r->timing_open = true;
+}
+
+extern "C" void erllama_tp_timing_mark(void *keep, int stage) {
+    if (stage >= 0 && stage < TP_STAGES) {
+        timing_mark(static_cast<tp_rank *>(keep), static_cast<tp_stage>(stage));
+    }
+}
+
+extern "C" void erllama_tp_timing_end(void *keep) {
+    auto *r = static_cast<tp_rank *>(keep);
+    if (!r->timing_open) {
+        return;
+    }
+    r->timing_open = false;
+    std::lock_guard<std::mutex> l(r->timings_mu);
+    r->timing.index = r->timings_next++;
+    if (r->timings.size() < TP_TIMINGS_MAX) {
+        r->timings.push_back(r->timing);
+    } else {
+        r->timings[r->timings_head] = r->timing;
+        r->timings_head = (r->timings_head + 1) % TP_TIMINGS_MAX;
+        r->timings_dropped++;
+    }
+}
+
+extern "C" int64_t erllama_tp_now_ns(void) {
+    return mono_ns();
 }
 
 /* nif_tp_stats(Rank) -> {ok, #{remote_bytes, reductions, sizes}}: what
@@ -1120,6 +1334,7 @@ extern "C" ERL_NIF_TERM nif_tp_stats(ErlNifEnv *env, int, const ERL_NIF_TERM arg
     uint64_t remote = 0, reductions = 0;
     std::vector<int64_t> sizes;
     uint64_t compute_us = 0, reduce_us = 0, profiled = 0;
+    const bool pinned_output = r->pinned_output.load();
     if (r->group) {
         remote = r->group->remote_bytes;
         reductions = r->group->reductions;
@@ -1140,7 +1355,87 @@ extern "C" ERL_NIF_TERM nif_tp_stats(ErlNifEnv *env, int, const ERL_NIF_TERM arg
     enif_make_map_put(env, m, mk_atom(env, "compute_us"), enif_make_uint64(env, compute_us), &m);
     enif_make_map_put(env, m, mk_atom(env, "reduce_us"), enif_make_uint64(env, reduce_us), &m);
     enif_make_map_put(env, m, mk_atom(env, "profiled"), enif_make_uint64(env, profiled), &m);
+    enif_make_map_put(env, m, mk_atom(env, "pinned_output"), mk_atom(env, pinned_output ? "true" : "false"), &m);
+    enif_make_map_put(env, m, mk_atom(env, "logits"),
+                      mk_atom(env, r->logits_in_place.load() ? "in_place" : "staged"), &m);
     return mk_ok(env, m);
+}
+
+/* nif_tp_timings(Rank, Clear) -> {ok, #{records, dropped,
+ * realtime_offset}}: the stage times of the rank's last forwards
+ * (tp_stage), oldest first, how many older ones were overwritten, and
+ * the host's realtime clock minus its monotonic clock now. `true'
+ * empties the record. */
+extern "C" ERL_NIF_TERM nif_tp_timings(ErlNifEnv *env, int, const ERL_NIF_TERM argv[]) {
+    tp_rank *r;
+    if (!get_rank(env, argv[0], &r)) {
+        return enif_make_badarg(env);
+    }
+    const bool clear = enif_is_identical(argv[1], enif_make_atom(env, "true"));
+    if (!clear && !enif_is_identical(argv[1], enif_make_atom(env, "false"))) {
+        return enif_make_badarg(env);
+    }
+    std::vector<tp_timing> recs;
+    uint64_t dropped;
+    {
+        std::lock_guard<std::mutex> l(r->timings_mu);
+        recs.reserve(r->timings.size());
+        for (size_t i = 0; i < r->timings.size(); i++) {
+            recs.push_back(r->timings[(r->timings_head + i) % r->timings.size()]);
+        }
+        dropped = r->timings_dropped;
+        if (clear) {
+            r->timings.clear();
+            r->timings_head = 0;
+            r->timings_dropped = 0;
+        }
+    }
+    static const char *const names[TP_STAGES] = {
+        "cmd", "decode", "first_reduce", "decoded", "logits", "done",
+    };
+    ERL_NIF_TERM list = enif_make_list(env, 0);
+    for (size_t i = recs.size(); i > 0; i--) {
+        const tp_timing &t = recs[i - 1];
+        ERL_NIF_TERM m = enif_make_new_map(env);
+        enif_make_map_put(env, m, mk_atom(env, "index"), enif_make_uint64(env, t.index), &m);
+        enif_make_map_put(env, m, mk_atom(env, "rows"), enif_make_int(env, t.rows), &m);
+        enif_make_map_put(env, m, mk_atom(env, "reductions"), enif_make_uint(env, t.reductions), &m);
+        enif_make_map_put(env, m, mk_atom(env, "logits_mode"), mk_atom(env, t.in_place ? "in_place" : "staged"), &m);
+        for (int s = 0; s < TP_STAGES; s++) {
+            enif_make_map_put(env, m, mk_atom(env, names[s]), enif_make_int64(env, t.t[s]), &m);
+        }
+        enif_make_map_put(env, m, mk_atom(env, "logits_chunks"), enif_make_uint(env, t.logits_chunks), &m);
+        enif_make_map_put(env, m, mk_atom(env, "logits_copy_ns"), enif_make_int64(env, t.logits_copy_ns), &m);
+        enif_make_map_put(env, m, mk_atom(env, "logits_sum_ns"), enif_make_int64(env, t.logits_sum_ns), &m);
+        enif_make_map_put(env, m, mk_atom(env, "logits_back_ns"), enif_make_int64(env, t.logits_back_ns), &m);
+        list = enif_make_list_cell(env, m, list);
+    }
+    ERL_NIF_TERM out = enif_make_new_map(env);
+    enif_make_map_put(env, out, mk_atom(env, "records"), list, &out);
+    enif_make_map_put(env, out, mk_atom(env, "dropped"), enif_make_uint64(env, dropped), &out);
+    enif_make_map_put(env, out, mk_atom(env, "realtime_offset"),
+                      enif_make_int64(env, clock_ns(CLOCK_REALTIME) - mono_ns()), &out);
+    return mk_ok(env, out);
+}
+
+/* nif_tp_logits(Rank, in_place | staged) -> ok | {error, not_pinned}:
+ * where this rank sums a decode's logits (both give the same bits).
+ * `in_place' still checks every decode's buffer and stages the ones
+ * that are not page-locked. Lock-free: it may be called during a decode. */
+extern "C" ERL_NIF_TERM nif_tp_logits(ErlNifEnv *env, int, const ERL_NIF_TERM argv[]) {
+    tp_rank *r;
+    if (!get_rank(env, argv[0], &r)) {
+        return enif_make_badarg(env);
+    }
+    const bool in_place = enif_is_identical(argv[1], enif_make_atom(env, "in_place"));
+    if (!in_place && !enif_is_identical(argv[1], enif_make_atom(env, "staged"))) {
+        return enif_make_badarg(env);
+    }
+    if (in_place && !r->pinned_output.load()) {
+        return mk_error(env, "not_pinned");
+    }
+    r->logits_in_place = in_place;
+    return enif_make_atom(env, "ok");
 }
 
 /* nif_tp_profile(Rank, true | false | skip) -> ok | {error,

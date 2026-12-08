@@ -414,10 +414,132 @@ serve_through_erllama(Config) ->
             fun() -> peer:call(P, erllama_tp_rank, time_reduce, [R, 2048, 200], 120000) end
          || {P, R} <- rank_pids(Config)
         ]),
-        ct:pal("2048-value reduction, mean over 200 in the rank process: ~w us", [Latency])
+        ct:pal("2048-value reduction, mean over 200 in the rank process: ~w us", [Latency]),
+        round_timings(Config, fun() -> Complete(Id) end, Split)
     after
         peer:call(P0, erllama, unload, [Ref]),
         peer:call(S, erllama, unload, [Id])
+    end.
+
+%% Every rank times the same forwards, each in stage order; the logits
+%% summed in the pinned output buffer give the same tokens as through a
+%% device copy.
+round_timings(Config, Complete, Expected) ->
+    Ranks = rank_pids(Config),
+    Pinned = [
+        maps:get(pinned_output, element(2, peer:call(P, erllama_tp_rank, stats, [R])))
+     || {P, R} <- Ranks
+    ],
+    ct:pal("page-locked output buffer per rank: ~p", [Pinned]),
+    Timed = fun(Mode) ->
+        [{_, ok} = peer:call(P, erllama_tp_rank, seq_op, [R, {logits, Mode}]) || {P, R} <- Ranks],
+        _ = timings(Ranks),
+        ?assertEqual(Expected, Complete()),
+        PerRank = timings(Ranks),
+        check_timings([maps:get(records, T) || T <- PerRank], Mode),
+        PerRank
+    end,
+    Staged = Timed(staged),
+    case lists:all(fun(P) -> P end, Pinned) of
+        true ->
+            InPlace = Timed(in_place),
+            _ = [
+                {_, ok} = peer:call(P, erllama_tp_rank, seq_op, [R, {logits, staged}])
+             || {P, R} <- Ranks
+            ],
+            ct:pal("staged:~n~s~nin place:~n~s", [timing_summary(Staged), timing_summary(InPlace)]);
+        false ->
+            [
+                ?assertMatch(
+                    {_, {error, not_pinned}},
+                    peer:call(P, erllama_tp_rank, seq_op, [R, {logits, in_place}])
+                )
+             || {{P, R}, false} <- lists:zip(Ranks, Pinned)
+            ],
+            ct:pal("staged:~n~s", [timing_summary(Staged)])
+    end.
+
+%% Every rank's timings, emptied.
+timings(Ranks) ->
+    [
+        element(2, element(2, peer:call(P, erllama_tp_rank, seq_op, [R, {timings, true}])))
+     || {P, R} <- Ranks
+    ].
+
+%% Every rank timed the same forwards, of the same rows and reductions,
+%% each in stage order (one host's monotonic clock), and summed every
+%% decode's logits the way it was asked to.
+check_timings([Recs0 | _] = PerRank, Mode) ->
+    ?assert(length(Recs0) > 0),
+    Stages = [cmd, decode, first_reduce, decoded, logits, done],
+    lists:foreach(
+        fun(Recs) ->
+            ?assertEqual(length(Recs0), length(Recs)),
+            [
+                begin
+                    ?assertEqual(maps:get(index, A), maps:get(index, B)),
+                    ?assertEqual(maps:get(rows, A), maps:get(rows, B)),
+                    ?assertEqual(maps:get(reductions, A), maps:get(reductions, B)),
+                    ?assertEqual(maps:get(logits_chunks, A), maps:get(logits_chunks, B)),
+                    Reached = [T || T <- [maps:get(St, B) || St <- Stages], T > 0],
+                    ?assertEqual(lists:sort(Reached), Reached)
+                end
+             || {A, B} <- lists:zip(Recs0, Recs)
+            ],
+            [
+                ?assertEqual(Mode, maps:get(logits_mode, R))
+             || R <- Recs, maps:get(logits_chunks, R) > 0
+            ]
+        end,
+        PerRank
+    ).
+
+%% Per rank, the median microseconds of each span over the forwards
+%% that reached it, and the start lag of rank 1's decode behind rank 0's
+%% on the realtime clocks (their offset included).
+timing_summary(PerRank) ->
+    Spans = [
+        {"command to decode", fun(R) -> span(R, cmd, decode) end},
+        {"decode to first reduction issued", fun(R) -> span(R, decode, first_reduce) end},
+        {"decode", fun(R) -> span(R, decode, decoded) end},
+        {"logits copied to the device", fun(R) -> phase(R, logits_copy_ns) end},
+        {"logits summed", fun(R) -> phase(R, logits_sum_ns) end},
+        {"logits copied back", fun(R) -> phase(R, logits_back_ns) end},
+        {"logits, all", fun(R) -> span(R, logits, done) end}
+    ],
+    Lines = [
+        io_lib:format("  rank ~b ~s: ~.1f us~n", [
+            I, Name, median([V || R <- maps:get(records, T), V <- [F(R)], V =/= none])
+        ])
+     || {I, T} <- lists:enumerate(0, PerRank), {Name, F} <- Spans
+    ],
+    [T0, T1 | _] = PerRank,
+    Real = fun(T, R) -> maps:get(decode, R) + maps:get(realtime_offset, T) end,
+    Lag = [
+        (Real(T1, B) - Real(T0, A)) / 1000
+     || {A, B} <- lists:zip(maps:get(records, T0), maps:get(records, T1)),
+        maps:get(decode, A) > 0,
+        maps:get(decode, B) > 0
+    ],
+    [
+        Lines,
+        io_lib:format(
+            "  rank 1 decode start behind rank 0, median, clock offset included: ~.1f us~n", [
+                median(Lag)
+            ]
+        )
+    ].
+
+span(R, From, To) ->
+    case {maps:get(From, R), maps:get(To, R)} of
+        {A, B} when A > 0, B > 0 -> (B - A) / 1000;
+        _ -> none
+    end.
+
+phase(R, Key) ->
+    case maps:get(logits_chunks, R) of
+        0 -> none;
+        _ -> maps:get(Key, R) / 1000
     end.
 
 decode_rate(#{gaps_ms := []}) -> 0.0;

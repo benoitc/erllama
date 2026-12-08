@@ -95,6 +95,8 @@
     tp_bootstrap_selftest/5,
     tp_stats/1,
     tp_profile/2,
+    tp_timings/2,
+    tp_logits/2,
     tp_decode/2,
     tp_decode_seq/4,
     tp_nll/4,
@@ -894,11 +896,43 @@ tp_stats(Rank) -> nif_tp_stats(Rank).
 -spec tp_profile(tp_rank_ref(), boolean() | skip) -> ok | {error, not_loaded}.
 tp_profile(Rank, On) when is_boolean(On); On =:= skip -> nif_tp_profile(Rank, On).
 
+%% The stage times of this rank's last 4096 forwards, oldest first, how
+%% many older ones were overwritten (`dropped'), and this host's realtime
+%% clock minus its monotonic clock (`realtime_offset', to compare ranks
+%% on different hosts); `true' empties the record. Each record holds
+%% `index' (numbered alike on every rank), `rows', `reductions' (the
+%% forward's in-graph reductions) and monotonic clock readings in
+%% nanoseconds, 0 for a stage not reached: `cmd' (rank 0: before sending
+%% the batch; the other ranks: the batch reached the NIF), `decode',
+%% `first_reduce' (the first in-graph reduction was issued), `decoded',
+%% `logits' and `done' (the logits sum over the ranks). The sum is split
+%% into `logits_copy_ns', `logits_sum_ns' and `logits_back_ns', added
+%% over its `logits_chunks', and `logits_mode' says how it ran
+%% (`in_place' or `staged').
+-spec tp_timings(tp_rank_ref(), boolean()) ->
+    {ok, #{
+        records := [#{atom() => integer() | atom()}],
+        dropped := non_neg_integer(),
+        realtime_offset := integer()
+    }}.
+tp_timings(Rank, Clear) when is_boolean(Clear) -> nif_tp_timings(Rank, Clear).
+
+%% Where this rank sums a decode's logits over the group: `staged'
+%% (the default) through a device copy, or `in_place' in the context's
+%% output buffer when that buffer is page-locked (checked on every
+%% decode; other decodes are staged). Both give the same bits, and the
+%% ranks need not agree. `{error, not_pinned}' when the build or the
+%% device cannot lock host memory.
+-spec tp_logits(tp_rank_ref(), in_place | staged) -> ok | {error, not_pinned}.
+tp_logits(Rank, Mode) when Mode =:= in_place; Mode =:= staged -> nif_tp_logits(Rank, Mode).
+
 -spec tp_decode(context_ref(), [token_id()]) -> {ok, binary()} | {error, atom()}.
 tp_decode(Ctx, Tokens) -> nif_tp_decode(Ctx, Tokens).
 
 nif_tp_stats(_Rank) -> erlang:nif_error(nif_not_loaded).
 nif_tp_profile(_Rank, _On) -> erlang:nif_error(nif_not_loaded).
+nif_tp_timings(_Rank, _Clear) -> erlang:nif_error(nif_not_loaded).
+nif_tp_logits(_Rank, _Mode) -> erlang:nif_error(nif_not_loaded).
 nif_tp_decode(_Ctx, _Tokens) -> erlang:nif_error(nif_not_loaded).
 
 %% tp_decode/2 on sequence `Seq', with the logits of every row (`true')

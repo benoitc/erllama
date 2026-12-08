@@ -217,6 +217,18 @@ target_link_libraries(erllama_nif PRIVATE
     Threads::Threads
 )
 
+# The tensor-parallel ranks ask the CUDA runtime whether a decode's
+# logits are page-locked before summing them in place.
+if(GGML_CUDA)
+    find_package(CUDAToolkit REQUIRED)
+    if(GGML_STATIC)
+        target_link_libraries(erllama_nif PRIVATE CUDA::cudart_static)
+    else()
+        target_link_libraries(erllama_nif PRIVATE CUDA::cudart)
+    endif()
+    set_property(SOURCE erllama_tp_nif.cpp APPEND PROPERTY COMPILE_DEFINITIONS ERLLAMA_TP_CUDA)
+endif()
+
 # Erlang NIFs need this dance for symbol resolution.
 set_target_properties(erllama_nif PROPERTIES
     PREFIX ""
