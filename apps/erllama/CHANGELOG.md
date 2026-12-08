@@ -80,6 +80,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
   stall the model. Each waited for the other to finish, so neither
   started and the model kept spinning. They now run one after the other.
 
+- Two first turns of the same new session running at once no longer lose
+  a sequence. The session kept only the last one, and the other stayed
+  taken until the model was unloaded, so the model served one request
+  fewer at a time. That sequence now returns to the pool.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

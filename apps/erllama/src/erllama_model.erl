@@ -4120,11 +4120,29 @@ release_or_pin_seq(
 ) ->
     %% Sticky: keep the seq's KV cells alive and update the session
     %% map. No call to release_seq/2.
-    Data#data{
-        session_seq = (Data#data.session_seq)#{
+    Data1 = drop_older_pin(SessionId, SeqId, Data),
+    Data1#data{
+        session_seq = (Data1#data.session_seq)#{
             SessionId => {SeqId, Tokens, erlang:monotonic_time()}
         }
     }.
+
+%% Two turns of one session admitted before either pinned run on two
+%% seqs. The one finishing last takes the pin; the other's seq returns
+%% to the pool, unless it is in flight again (it pins when it ends).
+drop_older_pin(SessionId, SeqId, Data) ->
+    case maps:find(SessionId, Data#data.session_seq) of
+        {ok, {Old, _, _}} when Old =/= SeqId ->
+            case maps:is_key(Old, Data#data.req_table) of
+                true ->
+                    Data;
+                false ->
+                    _ = release_seq(Old, Data),
+                    Data#data{idle_seq_ids = [Old | Data#data.idle_seq_ids]}
+            end;
+        _ ->
+            Data
+    end.
 
 finish_action(#req{mode = standard, caller = From} = Req, FinishReason, FinishKey, Stats, Data) ->
     Reply0 = backend_call(Data, detokenize, [Req#req.generated]),

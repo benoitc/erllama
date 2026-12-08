@@ -975,6 +975,41 @@ prefill_only_with_parent_key_chains_warm_contexts_test() ->
 %% sticky-seq (session_id) admission
 %% =============================================================================
 
+%% Two first turns of one new session in flight at once each take a
+%% sequence. When both finish the session keeps one pin and the other
+%% sequence returns to the pool: none is lost until unload.
+concurrent_first_turns_of_a_session_keep_every_seq_test_() ->
+    {timeout, 30, fun() ->
+        SessionId = make_ref(),
+        with_model(
+            #{},
+            #{context_opts => #{n_seq_max => 2}, step_delay_ms => 20},
+            fun(_Cfg) ->
+                Opts = #{response_tokens => 3, session_id => SessionId},
+                {ok, A} = erllama_model:infer(
+                    <<"test_model">>, prompt_tokens(long_prompt()), Opts, self()
+                ),
+                {ok, B} = erllama_model:infer(
+                    <<"test_model">>, prompt_tokens(<<"another first turn">>), Opts, self()
+                ),
+                _ = drain_done(A, 5000),
+                _ = drain_done(B, 5000),
+                Info = erllama_model:model_info(<<"test_model">>),
+                ?assertEqual(
+                    {2, 1},
+                    {
+                        maps:get(available_seqs, Info) + maps:get(pinned_idle_seqs, Info),
+                        maps:get(pinned_idle_seqs, Info)
+                    }
+                ),
+                ?assertEqual(ok, erllama:end_session(<<"test_model">>, SessionId)),
+                ?assertEqual(
+                    2, maps:get(available_seqs, erllama_model:model_info(<<"test_model">>))
+                )
+            end
+        )
+    end}.
+
 sticky_seq_continues_on_same_session_test() ->
     %% Two requests with the same session_id. The second sees
     %% cache_hit_kind = sticky: the stored prefix is taken from
