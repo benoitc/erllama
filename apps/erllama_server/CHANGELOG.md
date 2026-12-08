@@ -11,6 +11,13 @@ this project adheres to [Semantic Versioning](https://semver.org).
 - A split serving group can load a companion MTP head on rank 0 via
   `group.draft_model`. See the [GLM recipe](../../guides/server/glm-two-gb10.md).
 
+### Changed
+
+- An embedding request for a model that is generating now answers 503 and
+  can be retried when the model is idle. Before, it was computed in the middle
+  of the running requests and disturbed them. Load a separate embedding model
+  to embed while generating.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

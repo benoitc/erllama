@@ -34,11 +34,11 @@ init_per_suite(Config) ->
 end_per_suite(_Config) ->
     ok.
 
-%% Sequence 0's last logits row is row 9 of a ten-token prefill; a
+%% Sequence 0's last logits row was row 9 of a ten-token prefill; a
 %% one-token prefill then leaves a single row. Sampling sequence 0 asked
-%% llama.cpp for a row it no longer holds.
+%% llama.cpp for a row it no longer held; it now samples the new row.
 sampling_a_row_the_last_decode_did_not_produce(Config) ->
-    ?assertMatch({error, _}, in_peer(stale_row, ?config(model, Config))).
+    ?assertMatch({ok, [{0, {token, _, _}}]}, in_peer(stale_row, ?config(model, Config))).
 
 %% A context of two sequences: every NIF taking a sequence id refuses 2.
 %% llama.cpp asserts on it in its KV cache.

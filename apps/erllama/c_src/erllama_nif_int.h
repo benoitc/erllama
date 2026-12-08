@@ -124,6 +124,8 @@ typedef struct erllama_context_s {
     /* llama_n_seq_max of `ctx', kept past its release: the bound of
      * every sequence id a NIF accepts (erllama_seq_ok). */
     int32_t n_seq_max;
+    /* The `embeddings' context option: what an embed call restores. */
+    int embeddings;
     erllama_model_t *model_res;    /* keep_resource'd by new_context */
     /* Tensor parallelism, on the rank that serves (`tp_sink' option):
      * every decode batch and KV change is first sent to this process
@@ -264,6 +266,7 @@ extern ERL_NIF_TERM atom_deferred;
 extern ERL_NIF_TERM atom_exception;
 extern ERL_NIF_TERM atom_no_logits;
 extern ERL_NIF_TERM atom_stale_logits;
+extern ERL_NIF_TERM atom_busy;
 extern ERL_NIF_TERM atom_no_template;
 extern ERL_NIF_TERM atom_template_failed;
 extern ERL_NIF_TERM atom_grammar_failed;
@@ -301,6 +304,11 @@ int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batc
  * did not hold as stale (ERLLAMA_LOGITS_STALE). erllama_ctx_decode does
  * it; a decode that does not go through it must too. */
 void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct erllama_batch *batch);
+/* After a decode that replaced every logits row outside a tracked batch
+ * (embedding and forward-only decodes, or a decode that failed after
+ * llama.cpp reset its outputs): `seq' samples from the last row, every
+ * other seq is stale; `seq' < 0 leaves none sampleable. */
+void erllama_ctx_rows_replaced(erllama_context_t *c, int seq);
 /* Send a command (built in `menv', which is freed) to the context's
  * tensor-parallel sink with the next sequence number. */
 void erllama_tp_send(ErlNifEnv *env, erllama_context_t *c, ErlNifEnv *menv, ERL_NIF_TERM cmd);

@@ -977,6 +977,9 @@ chat_purge(Model) ->
 
 -doc """
 Compute an embedding vector for the given prompt tokens.
+
+Returns `{error, busy}` while the model has requests in flight, and
+from the llama.cpp backend while a pinned session holds sequence 0.
 """.
 -spec embed(model(), [non_neg_integer()]) ->
     {ok, [float()]} | {error, term()}.
@@ -985,7 +988,7 @@ embed(Model, Tokens) when is_list(Tokens) ->
 
 -doc """
 Embedding vectors for several token lists in one call to the model
-process. Stops at the first backend error.
+process. Stops at the first backend error. Busy as `embed/2` is.
 """.
 -spec embed_batch(model(), [[non_neg_integer()]]) ->
     {ok, [[float()]]} | {error, term()}.
@@ -2398,9 +2401,9 @@ handle_common(_State, {call, From}, chat_purge, Data) ->
     erllama_chat_cache:purge(Data#data.model_id),
     reply(From, ok, Data);
 handle_common(_State, {call, From}, {embed, Tokens}, Data) ->
-    reply(From, guarded(fun() -> optional_backend_call(Data, embed, [Tokens]) end), Data);
+    reply(From, when_idle(Data, fun() -> optional_backend_call(Data, embed, [Tokens]) end), Data);
 handle_common(_State, {call, From}, {embed_batch, TokenLists}, Data) ->
-    reply(From, guarded(fun() -> embed_each(Data, TokenLists, []) end), Data);
+    reply(From, when_idle(Data, fun() -> embed_each(Data, TokenLists, []) end), Data);
 handle_common(State, {call, From}, {load_adapter, Path}, Data) ->
     handle_load_adapter(State, From, Path, Data);
 handle_common(State, {call, From}, {unload_adapter, Handle}, Data) ->
@@ -2597,6 +2600,13 @@ reply(From, Reply, Data) ->
 %% A request the native code rejects (a malformed message list, a token
 %% id out of range) is that caller's error, not the model's: the model
 %% process serves everyone else and must not crash on it.
+%% An embedding decodes on the context the requests generate on, so it
+%% waits for them to finish.
+when_idle(#data{req_table = Tab}, _Fun) when map_size(Tab) > 0 ->
+    {error, busy};
+when_idle(_Data, Fun) ->
+    guarded(Fun).
+
 guarded(Fun) ->
     try
         Fun()

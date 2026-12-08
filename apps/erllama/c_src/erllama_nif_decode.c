@@ -116,6 +116,16 @@ void erllama_ctx_stale_other_rows(erllama_context_t *c, const struct erllama_bat
     }
 }
 
+void erllama_ctx_rows_replaced(erllama_context_t *c, int seq) {
+    for (int s = 0; s < ERLLAMA_N_SEQ_MAX_CAP; s++) {
+        if (s == seq) {
+            c->per_seq[s].last_logits_idx = ERLLAMA_LOGITS_LAST;
+        } else if (c->per_seq[s].last_logits_idx != -1) {
+            c->per_seq[s].last_logits_idx = ERLLAMA_LOGITS_STALE;
+        }
+    }
+}
+
 static int ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch, void *tp);
 
 int erllama_ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch batch) {
@@ -147,6 +157,11 @@ static int ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch
             ErlNifEnv *menv = enif_alloc_env();
             erllama_tp_send(env, c, menv, enif_make_atom(menv, "decode_no_slot"));
         }
+        /* No free KV slot is refused before llama.cpp touches its
+         * outputs; any other failure may have reset them. */
+        if (dr != 1) {
+            erllama_ctx_rows_replaced(c, -1);
+        }
         return dr;
     }
     erllama_ctx_stale_other_rows(c, &batch);
@@ -167,6 +182,7 @@ static int ctx_decode(ErlNifEnv *env, erllama_context_t *c, struct erllama_batch
     }
     if (!logits || n_vocab <= 0 ||
         erllama_tp_reduce_logits(tp, logits, n_out * (size_t) n_vocab) != 0) {
+        erllama_ctx_rows_replaced(c, -1);
         return ERLLAMA_TP_REDUCE_FAILED;
     }
     erllama_ctx_mtp_after_decode(c, &batch);
@@ -523,9 +539,21 @@ ERL_NIF_TERM nif_prefill(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         enif_free(tokens);
         return erllama_error(env, atom_oom);
     }
+    arm_decode(c);
+    int32_t end = batch.rows[n - 1].pos + 1;
     int dr = erllama_ctx_decode(env, c, batch);
     erllama_batch_free(batch);
-    if (dr == 0) c->decode_ready = 1;
+    if (dr == 0) {
+        /* Sequence 0 as step/2 sees it: its next position and its row. */
+        c->decode_ready = 1;
+        c->per_seq[0].next_pos = end;
+        c->per_seq[0].last_logits_idx = ERLLAMA_LOGITS_LAST;
+    } else {
+        if (dr != 1) {
+            c->decode_ready = 0;
+        }
+        c->per_seq[0].last_logits_idx = -1;
+    }
     pthread_mutex_unlock(&c->mu);
     enif_free(tokens);
     if (dr == ERLLAMA_DECODE_EXC_SENTINEL) {
@@ -553,9 +581,12 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
      * decode (set by nif_prefill / by ourselves below). kv_unpack and
      * kv_seq_rm clear the flag; the model layer must re-prefill the
      * last token before sampling. */
-    if (!c->decode_ready) {
+    /* Sequence 0's own row: another sequence's decode, or an embedding,
+     * replaced it (stale_logits). */
+    int32_t li = c->per_seq[0].last_logits_idx;
+    if (!c->decode_ready || li == -1 || li == ERLLAMA_LOGITS_STALE) {
         pthread_mutex_unlock(&c->mu);
-        return erllama_error(env, atom_no_logits);
+        return erllama_error(env, li == ERLLAMA_LOGITS_STALE ? atom_stale_logits : atom_no_logits);
     }
 
     /* Lazy-init the sampler chain on first use as a greedy fallback,
@@ -576,7 +607,7 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
     /* llama_sampler_sample calls llama_sampler_accept on the chain
      * internally; the chain stays cached, so accept lands on the
      * cached object. */
-    llama_token tok = erllama_safe_sampler_sample(c->smpl, c->ctx, -1);
+    llama_token tok = erllama_safe_sampler_sample(c->smpl, c->ctx, li == ERLLAMA_LOGITS_LAST ? -1 : li);
     if (tok < 0) {
         pthread_mutex_unlock(&c->mu);
         return erllama_error(env, atom_exception);
@@ -594,10 +625,14 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
         return erllama_error(env, atom_oom);
     }
     arm_decode(c);
+    int32_t end = batch.rows[0].pos + 1;
     int rc = erllama_ctx_decode(env, c, batch);
     erllama_batch_free(batch);
-    if (rc == 0) c->decode_ready = 1;
-    else c->decode_ready = 0;
+    c->decode_ready = rc == 0;
+    c->per_seq[0].last_logits_idx = rc == 0 ? ERLLAMA_LOGITS_LAST : -1;
+    if (rc == 0) {
+        c->per_seq[0].next_pos = end;
+    }
     ERL_NIF_TERM why = atom_ok;
     if (rc != 0) {
         why = (rc == ERLLAMA_DECODE_EXC_SENTINEL) ? atom_exception
@@ -623,6 +658,18 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
  * llama_process allocates causal-LM logits buffers and the
  * embeddings reads return NULL.
  */
+/* After an embedding decode: its cells leave sequence 0, the context's
+ * own embeddings setting comes back, and no sequence can sample until
+ * it decodes again (the embedding decode replaced every row). */
+static void embed_done(erllama_context_t *c) {
+    (void) erllama_safe_memory_seq_rm(c->ctx, 0, 0, -1);
+    (void) erllama_safe_set_embeddings(c->ctx, c->embeddings != 0);
+    c->per_seq[0].next_pos = 0;
+    erllama_ctx_rows_replaced(c, -1);
+    c->per_seq[0].last_logits_idx = -1;
+    c->decode_ready = 0;
+}
+
 ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
                               const ERL_NIF_TERM argv[]) {
     (void) argc;
@@ -687,11 +734,15 @@ ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
         return erllama_error(env, atom_batch_overflow);
     }
 
-    /* Flip on embeddings for this call; the caller may have left it
-     * off for normal causal-lm decode. We do not flip it back here -
-     * the next decode_one call would read garbage logits. The model
-     * layer is responsible for using a dedicated context for
-     * embeddings, or for arranging not to mix modes on the same ctx. */
+    /* The prompt is embedded on sequence 0 from position 0, alone: cells
+     * already there (a generation, a pinned session) would be part of
+     * it, and it would overwrite them. */
+    long held = erllama_safe_memory_seq_pos_max(c->ctx, 0);
+    if (held != -1) {
+        pthread_mutex_unlock(&c->mu);
+        enif_free(tokens);
+        return erllama_error(env, held == -2 ? atom_exception : atom_busy);
+    }
     if (erllama_safe_set_embeddings(c->ctx, true) != 0) {
         pthread_mutex_unlock(&c->mu);
         enif_free(tokens);
@@ -700,6 +751,7 @@ ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
 
     struct erllama_batch batch = erllama_safe_batch_seq0(c->ctx, tokens, n, true);
     if (!batch.rows) {
+        embed_done(c);
         pthread_mutex_unlock(&c->mu);
         enif_free(tokens);
         return erllama_error(env, atom_oom);
@@ -707,44 +759,33 @@ ERL_NIF_TERM nif_embed(ErlNifEnv *env, int argc,
     arm_decode(c);
     int dr = erllama_safe_decode(c->ctx, batch);
     erllama_batch_free(batch);
-    if (dr == ERLLAMA_DECODE_EXC_SENTINEL) {
-        pthread_mutex_unlock(&c->mu);
-        enif_free(tokens);
-        return erllama_error(env, atom_exception);
-    }
     if (dr != 0) {
-        ERL_NIF_TERM why = classify_decode_error(env, c, dr);
+        ERL_NIF_TERM why = dr == ERLLAMA_DECODE_EXC_SENTINEL ? atom_exception : classify_decode_error(env, c, dr);
+        embed_done(c);
         pthread_mutex_unlock(&c->mu);
         enif_free(tokens);
         return erllama_error(env, why);
     }
-    /* The `decode_ready` flag implies "logits are ready for sampling";
-     * after an embeddings decode the logits buffer is repurposed and a
-     * follow-on decode_one would crash. Force it off so the model
-     * layer must explicitly re-prefill before sampling. */
-    c->decode_ready = 0;
 
-    /* Try the pooled vector first; fall back to last-token. */
+    /* Try the pooled vector first; fall back to last-token. Copy the
+     * floats out of the context-owned buffer before embed_done. */
     float *embd = erllama_safe_get_embeddings_seq(c->ctx, 0);
     if (!embd) {
         embd = erllama_safe_get_embeddings(c->ctx);
     }
-    if (!embd) {
-        pthread_mutex_unlock(&c->mu);
-        enif_free(tokens);
-        return erllama_error(env, atom_embed_failed);
+    double *vec = embd ? enif_alloc(sizeof(double) * (size_t) n_embd) : NULL;
+    if (vec) {
+        for (int32_t i = 0; i < n_embd; i++) vec[i] = (double) embd[i];
     }
-
-    /* Copy the floats out of the context-owned buffer before unlocking. */
-    double *vec = enif_alloc(sizeof(double) * (size_t) n_embd);
-    if (!vec) {
-        pthread_mutex_unlock(&c->mu);
-        enif_free(tokens);
-        return erllama_error(env, atom_oom);
-    }
-    for (int32_t i = 0; i < n_embd; i++) vec[i] = (double) embd[i];
+    embed_done(c);
     pthread_mutex_unlock(&c->mu);
     enif_free(tokens);
+    if (!embd) {
+        return erllama_error(env, atom_embed_failed);
+    }
+    if (!vec) {
+        return erllama_error(env, atom_oom);
+    }
 
     ERL_NIF_TERM list = enif_make_list(env, 0);
     for (int32_t i = n_embd - 1; i >= 0; i--) {
@@ -845,7 +886,14 @@ ERL_NIF_TERM nif_forward_with_argmax(ErlNifEnv *env, int argc,
     int frc = erllama_safe_forward_with_argmax(
         c->ctx, tokens, n, n_vocab, start_pos, out
     );
-    if (frc == 0) c->decode_ready = 1;
+    erllama_ctx_rows_replaced(c, frc == 0 ? 0 : -1);
+    if (frc == 0) {
+        c->decode_ready = 1;
+        c->per_seq[0].next_pos = (int32_t) (start_pos + n);
+    } else {
+        c->decode_ready = 0;
+        c->per_seq[0].last_logits_idx = -1;
+    }
     pthread_mutex_unlock(&c->mu);
     enif_free(tokens);
     if (frc != 0) {
@@ -923,6 +971,7 @@ static int spec_decode_single(erllama_context_t *c, llama_token tok,
 static ERL_NIF_TERM spec_fail(ErlNifEnv *env, erllama_context_t *c,
                               int seq_id, ERL_NIF_TERM why) {
     c->decode_ready = 0;
+    erllama_ctx_rows_replaced(c, -1);
     c->per_seq[seq_id].last_logits_idx = -1;
     pthread_mutex_unlock(&c->mu);
     return erllama_error(env, why);
@@ -1067,6 +1116,9 @@ ERL_NIF_TERM nif_spec_step(ErlNifEnv *env, int argc,
         batch.n_tokens = m;
         arm_decode(c);
         int dr = erllama_safe_decode(c->ctx, batch);
+        if (dr == 0) {
+            erllama_ctx_stale_other_rows(c, &batch);
+        }
         erllama_batch_free(batch);
         if (dr != 0) {
             ERL_NIF_TERM why = (dr == ERLLAMA_DECODE_EXC_SENTINEL)
@@ -1317,6 +1369,8 @@ ERL_NIF_TERM nif_media_prefill(ErlNifEnv *env, int argc,
         int aborted =
             atomic_load_explicit(&c->abort_flag, memory_order_relaxed);
         c->decode_ready = 0;
+        /* Earlier chunks may already have replaced every row. */
+        erllama_ctx_rows_replaced(c, -1);
         c->per_seq[seq_id].last_logits_idx = -1;
         pthread_mutex_unlock(&c->mu);
         ERL_NIF_TERM why;
@@ -1337,12 +1391,7 @@ ERL_NIF_TERM nif_media_prefill(ErlNifEnv *env, int argc,
 
     c->per_seq[seq_id].next_pos = new_n_past;
     /* The media eval's decodes replaced every logits row. */
-    for (int s = 0; s < ERLLAMA_N_SEQ_MAX_CAP; s++) {
-        if (s != seq_id && c->per_seq[s].last_logits_idx != -1) {
-            c->per_seq[s].last_logits_idx = ERLLAMA_LOGITS_STALE;
-        }
-    }
-    c->per_seq[seq_id].last_logits_idx = ERLLAMA_LOGITS_LAST;
+    erllama_ctx_rows_replaced(c, seq_id);
     c->decode_ready = 1;
     pthread_mutex_unlock(&c->mu);
     return enif_make_tuple3(env, atom_ok, enif_make_int(env, n_tokens),
@@ -1396,6 +1445,7 @@ ERL_NIF_TERM nif_tp_decode(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) 
     int frc = erllama_safe_forward_last_logits(c->ctx, tokens, n, n_vocab,
                                                pos_max < 0 ? 0 : pos_max + 1, out);
     enif_free(tokens);
+    erllama_ctx_rows_replaced(c, frc == 0 ? 0 : -1);
     if (frc == 0) {
         c->decode_ready = 1;
         void *tp = c->model_res ? c->model_res->tp_rank : NULL;
@@ -1588,6 +1638,7 @@ ERL_NIF_TERM nif_tp_nll(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]) {
         return erllama_error(env, atom_oom);
     }
     int frc = erllama_safe_forward_rows(c->ctx, seq, tokens, n, n_vocab, pos_max < 0 ? 0 : pos_max + 1, 1, out);
+    erllama_ctx_rows_replaced(c, frc == 0 ? seq : -1);
     if (frc == 0) {
         c->decode_ready = 1;
         void *tp = c->model_res ? c->model_res->tp_rank : NULL;
@@ -1684,6 +1735,7 @@ ERL_NIF_TERM nif_tp_decode_seq(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv
                                         all, out);
     ErlNifTime t1 = enif_monotonic_time(ERL_NIF_USEC);
     enif_free(tokens);
+    erllama_ctx_rows_replaced(c, frc == 0 ? seq : -1);
     if (frc == 0) {
         c->decode_ready = 1;
         void *tp = c->model_res ? c->model_res->tp_rank : NULL;
