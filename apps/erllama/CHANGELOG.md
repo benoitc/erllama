@@ -76,6 +76,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
   removed with the request, and a request the draft head cannot keep up
   with is reset instead of blocking the others.
 
+- An MTP draft model whose hidden size differs from the served model's no
+  longer aborts the whole Erlang VM on the first MTP request. Creating
+  the drafter now returns `{error, incompatible_draft_model}` and the
+  request decodes without drafting.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

@@ -161,6 +161,11 @@ extern "C" struct erllama_mtp *erllama_mtp_new(struct llama_model *draft, struct
                 return nullptr;
             }
         } else {
+            // common_speculative_init asserts on this, which aborts the VM.
+            if (llama_model_n_embd_out(draft) != llama_model_n_embd_out(target)) {
+                *why = "incompatible_draft_model";
+                return nullptr;
+            }
             cp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
         }
         m = new erllama_mtp();
