@@ -1,0 +1,230 @@
+{
+  "0": [
+    {
+      "call": 127,
+      "experts": 56,
+      "stock_median_ms": 1.417744,
+      "logical_weight_bytes": 264241152,
+      "logical_gbps": 186.381428523062
+    },
+    {
+      "call": 141,
+      "experts": 37,
+      "stock_median_ms": 0.94192,
+      "logical_weight_bytes": 174587904,
+      "logical_gbps": 185.35321895702396
+    },
+    {
+      "call": 154,
+      "experts": 45,
+      "stock_median_ms": 1.14614395,
+      "logical_weight_bytes": 212336640,
+      "logical_gbps": 185.26175529696772
+    },
+    {
+      "call": 166,
+      "experts": 36,
+      "stock_median_ms": 0.91368,
+      "logical_weight_bytes": 169869312,
+      "logical_gbps": 185.91773049645388
+    },
+    {
+      "call": 379,
+      "experts": 57,
+      "stock_median_ms": 1.443584,
+      "logical_weight_bytes": 268959744,
+      "logical_gbps": 186.313885440681
+    },
+    {
+      "call": 393,
+      "experts": 39,
+      "stock_median_ms": 0.990272,
+      "logical_weight_bytes": 184025088,
+      "logical_gbps": 185.83287016092547
+    },
+    {
+      "call": 406,
+      "experts": 44,
+      "stock_median_ms": 1.11552,
+      "logical_weight_bytes": 207618048,
+      "logical_gbps": 186.11772805507744
+    },
+    {
+      "call": 418,
+      "experts": 38,
+      "stock_median_ms": 0.963136,
+      "logical_weight_bytes": 179306496,
+      "logical_gbps": 186.16944647484883
+    },
+    {
+      "call": 799,
+      "experts": 56,
+      "stock_median_ms": 1.420208,
+      "logical_weight_bytes": 264241152,
+      "logical_gbps": 186.0580647341798
+    },
+    {
+      "call": 813,
+      "experts": 40,
+      "stock_median_ms": 1.021248,
+      "logical_weight_bytes": 188743680,
+      "logical_gbps": 184.81669486745628
+    },
+    {
+      "call": 826,
+      "experts": 43,
+      "stock_median_ms": 1.09958395,
+      "logical_weight_bytes": 202899456,
+      "logical_gbps": 184.5238428589286
+    },
+    {
+      "call": 838,
+      "experts": 51,
+      "stock_median_ms": 1.2917119499999998,
+      "logical_weight_bytes": 240648192,
+      "logical_gbps": 186.30174629877817
+    },
+    {
+      "call": 1345,
+      "experts": 58,
+      "stock_median_ms": 1.47528,
+      "logical_weight_bytes": 273678336,
+      "logical_gbps": 185.50941922889214
+    },
+    {
+      "call": 1359,
+      "experts": 40,
+      "stock_median_ms": 1.021824,
+      "logical_weight_bytes": 188743680,
+      "logical_gbps": 184.71251409244644
+    },
+    {
+      "call": 1372,
+      "experts": 44,
+      "stock_median_ms": 1.1151200000000001,
+      "logical_weight_bytes": 207618048,
+      "logical_gbps": 186.1844895616615
+    },
+    {
+      "call": 1384,
+      "experts": 43,
+      "stock_median_ms": 1.093312,
+      "logical_weight_bytes": 202899456,
+      "logical_gbps": 185.58239185154832
+    }
+  ],
+  "1": [
+    {
+      "call": 127,
+      "experts": 56,
+      "stock_median_ms": 1.415488,
+      "logical_weight_bytes": 264241152,
+      "logical_gbps": 186.67848261518287
+    },
+    {
+      "call": 141,
+      "experts": 37,
+      "stock_median_ms": 0.9416640000000001,
+      "logical_weight_bytes": 174587904,
+      "logical_gbps": 185.40360893057394
+    },
+    {
+      "call": 154,
+      "experts": 45,
+      "stock_median_ms": 1.14168,
+      "logical_weight_bytes": 212336640,
+      "logical_gbps": 185.98612570948077
+    },
+    {
+      "call": 166,
+      "experts": 36,
+      "stock_median_ms": 0.916032,
+      "logical_weight_bytes": 169869312,
+      "logical_gbps": 185.44036889540976
+    },
+    {
+      "call": 379,
+      "experts": 57,
+      "stock_median_ms": 1.4438559999999998,
+      "logical_weight_bytes": 268959744,
+      "logical_gbps": 186.2787868042243
+    },
+    {
+      "call": 393,
+      "experts": 39,
+      "stock_median_ms": 0.990544,
+      "logical_weight_bytes": 184025088,
+      "logical_gbps": 185.78184108934082
+    },
+    {
+      "call": 406,
+      "experts": 44,
+      "stock_median_ms": 1.113248,
+      "logical_weight_bytes": 207618048,
+      "logical_gbps": 186.49757107131563
+    },
+    {
+      "call": 418,
+      "experts": 38,
+      "stock_median_ms": 0.961488,
+      "logical_weight_bytes": 179306496,
+      "logical_gbps": 186.48854275872398
+    },
+    {
+      "call": 799,
+      "experts": 56,
+      "stock_median_ms": 1.4167999999999998,
+      "logical_weight_bytes": 264241152,
+      "logical_gbps": 186.5056126482214
+    },
+    {
+      "call": 813,
+      "experts": 40,
+      "stock_median_ms": 1.01974405,
+      "logical_weight_bytes": 188743680,
+      "logical_gbps": 185.08926823353372
+    },
+    {
+      "call": 826,
+      "experts": 43,
+      "stock_median_ms": 1.096768,
+      "logical_weight_bytes": 202899456,
+      "logical_gbps": 184.99760751590128
+    },
+    {
+      "call": 838,
+      "experts": 51,
+      "stock_median_ms": 1.289568,
+      "logical_weight_bytes": 240648192,
+      "logical_gbps": 186.6114791930321
+    },
+    {
+      "call": 1345,
+      "experts": 58,
+      "stock_median_ms": 1.46867205,
+      "logical_weight_bytes": 273678336,
+      "logical_gbps": 186.34407592899996
+    },
+    {
+      "call": 1359,
+      "experts": 40,
+      "stock_median_ms": 1.0193599999999998,
+      "logical_weight_bytes": 188743680,
+      "logical_gbps": 185.15900172657356
+    },
+    {
+      "call": 1372,
+      "experts": 44,
+      "stock_median_ms": 1.1125439,
+      "logical_weight_bytes": 207618048,
+      "logical_gbps": 186.61560051697737
+    },
+    {
+      "call": 1384,
+      "experts": 43,
+      "stock_median_ms": 1.096112,
+      "logical_weight_bytes": 202899456,
+      "logical_gbps": 185.1083246967463
+    }
+  ]
+}
