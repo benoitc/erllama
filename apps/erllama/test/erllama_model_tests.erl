@@ -457,6 +457,39 @@ continued_save_fires_during_long_generation_test() ->
         end
     ).
 
+%% A speculative round commits several tokens at once, and when it
+%% returns the KV holds all of them. A continued save inside the round
+%% would key fewer tokens than the cells it packs, so it waits for the
+%% end of the round.
+continued_save_waits_for_the_end_of_a_speculative_round_test() ->
+    with_model(
+        #{continued_interval => 3},
+        fun(Cfg) ->
+            ok = erllama_model_stub:reset_mtp_calls(),
+            PromptTokens = prompt_tokens(long_prompt()),
+            {ok, #{generated := Generated}} = erllama_model:complete(
+                <<"test_model">>,
+                long_prompt(),
+                #{response_tokens => 16, speculative => #{type => mtp, n_max => 4}}
+            ),
+            Rounds = [N + 1 || {lone, _, N} <- erllama_model_stub:mtp_calls()],
+            ?assert(length(Rounds) >= 2),
+            %% Generated tokens at the end of each round; the tokens
+            %% before the first round came from plain steps.
+            Before = length(Generated) - lists:sum(Rounds),
+            Ends = tl(lists:foldl(fun(R, [E | _] = Acc) -> [E + R | Acc] end, [Before], Rounds)),
+            Saved = [
+                K
+             || K <- lists:seq(1, length(Generated) - 1),
+                wait_for_key(
+                    key_for_tokens(PromptTokens ++ lists:sublist(Generated, K), Cfg), 100
+                ) =/= miss
+            ],
+            ?assertNotEqual([], Saved),
+            ?assertEqual([], [K || K <- Saved, not lists:member(K, Ends)])
+        end
+    ).
+
 %% =============================================================================
 %% Evict save
 %% =============================================================================
