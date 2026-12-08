@@ -434,6 +434,9 @@
     spec_accepted = 0 :: non_neg_integer(),
     %% MTP rounds this request drafted in (alone or with others).
     spec_rounds = 0 :: non_neg_integer(),
+    %% True while a speculative round's tokens are committed one by one:
+    %% continued saves wait for the end of the round.
+    in_spec_round = false :: boolean(),
     %% False once the backend refused this request's sampler in a
     %% batched MTP round even without guesses (`not_supported'): the
     %% request then keeps every later tick on the ordinary step.
@@ -3232,7 +3235,7 @@ run_spec_tick(Data, Req, Draft) ->
     Call = backend_call(Data, spec_step, [Req#req.sampler_ref, SeqId, Draft]),
     case counted_round(Call, Draft) of
         {ok, {spec, Committed, Eog, NAcc, NDrafted}} ->
-            {Leftover, Data1} = apply_spec_committed(SeqId, Committed, Eog, Data),
+            {Leftover, Data1} = apply_spec_round(SeqId, Committed, Eog, Data),
             Data2 =
                 case Leftover of
                     0 -> Data1;
@@ -3337,7 +3340,7 @@ run_mtp_batch_tick(Data, Items, MaxDraft, SpecRef) ->
         {ok, Results, _Times} ->
             Data1 = lists:foldl(
                 fun({Seq, Committed, Eog, NAcc, NDrafted}, D0) ->
-                    {Leftover, D1} = apply_spec_committed(Seq, Committed, Eog, D0),
+                    {Leftover, D1} = apply_spec_round(Seq, Committed, Eog, D0),
                     D2 =
                         case Leftover of
                             0 -> D1;
@@ -3399,6 +3402,28 @@ refuse_mtp_batch(Refused, Seq, Data) ->
 %% stop string matched mid-batch). Returns how many committed tokens
 %% were NOT applied - those are in KV but not in context_tokens and
 %% must be trimmed.
+%% A round's tokens are all in the KV only once the round returns, so
+%% a continued save keyed inside the round would pack cells its key
+%% does not cover: it waits for the round's last token.
+apply_spec_round(SeqId, Committed, Eog, Data) ->
+    Data1 = update_req(SeqId, fun(R) -> R#req{in_spec_round = true} end, Data),
+    {Leftover, Data2} = apply_spec_committed(SeqId, Committed, Eog, Data1),
+    Data3 = update_req(
+        SeqId,
+        fun
+            (#req{finishing = true} = R) -> R#req{in_spec_round = false};
+            (R) -> maybe_fire_continued_for_req(R#req{in_spec_round = false}, Data2)
+        end,
+        Data2
+    ),
+    {Leftover, Data3}.
+
+update_req(SeqId, Fun, Data) ->
+    case maps:find(SeqId, Data#data.req_table) of
+        {ok, Req} -> put_req(Data, Fun(Req));
+        error -> Data
+    end.
+
 apply_spec_committed(_SeqId, [], _Eog, Data) ->
     {0, Data};
 apply_spec_committed(SeqId, [Tok | Rest] = All, Eog, Data) ->
@@ -4002,6 +4027,8 @@ fire_agent_prefix_save(Ctx, Req, Data) ->
 %% last save fired.
 maybe_fire_continued_for_req(#req{media = Media} = Req, _Data) when Media =/= undefined ->
     %% Media requests bypass the cache entirely.
+    Req;
+maybe_fire_continued_for_req(#req{in_spec_round = true} = Req, _Data) ->
     Req;
 maybe_fire_continued_for_req(Req, Data) ->
     LiveCount = length(Req#req.context_tokens),

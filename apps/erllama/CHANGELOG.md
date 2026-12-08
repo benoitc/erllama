@@ -63,6 +63,12 @@ this project adheres to [Semantic Versioning](https://semver.org).
   and the single-sequence `prefill/2` and `decode_one/1` too. Before,
   some of these sampled another sequence's output.
 
+- A checkpoint saved during speculative decoding now covers exactly the
+  tokens of its cache key. A save could fire in the middle of a round,
+  keyed on part of the round's tokens while holding the whole round's
+  state, so a later request reusing it as a prefix could read past it.
+  Saves now wait for the end of the round.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added
