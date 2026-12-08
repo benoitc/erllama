@@ -69,6 +69,13 @@ this project adheres to [Semantic Versioning](https://semver.org).
   state, so a later request reusing it as a prefix could read past it.
   Saves now wait for the end of the round.
 
+- MTP drafting no longer stops after earlier requests fill the draft
+  head's memory. A finished request's tokens stayed in the draft head, so
+  later requests ran out of room there and got no guesses, which also
+  stopped guessing for every request decoded alongside them. They are now
+  removed with the request, and a request the draft head cannot keep up
+  with is reset instead of blocking the others.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

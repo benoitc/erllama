@@ -337,6 +337,8 @@ void erllama_ctx_mtp_after_decode(erllama_context_t *c, const struct erllama_bat
 /* NULL for ordinary/MTP contexts. Identity may be NULL for an anonymous
  * low-level DSpark handle, which cannot consume or publish a checkpoint. */
 struct erllama_mtp *erllama_ctx_dspark(erllama_context_t *c, const uint8_t **identity);
+/* Mirror a target removal of [p0, p1) of `seq' in the attached drafter. */
+void erllama_ctx_mtp_seq_rm(erllama_context_t *c, int seq, int p0, int p1);
 void erllama_ctx_mtp_seq_reset(erllama_context_t *c, int seq);
 void erllama_ctx_mtp_release(ErlNifEnv *env, erllama_context_t *c);
 ERL_NIF_TERM nif_draft_variant(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[]);
