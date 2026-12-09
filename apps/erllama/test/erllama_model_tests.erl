@@ -457,6 +457,44 @@ continued_save_fires_during_long_generation_test() ->
         end
     ).
 
+%% The cold ladder saves at its last boundary (8 of the 12 prompt
+%% tokens, after the trim and alignment) and the remainder then drains:
+%% the continued-save count starts from that save, so the first
+%% decoded tokens do not save the whole context again.
+first_token_does_not_save_after_a_cold_remainder_test() ->
+    with_model(
+        #{continued_interval => 8, boundary_trim_tokens => 2, boundary_align_tokens => 4},
+        fun(_Cfg) ->
+            Before = maps:get(saves_continued, erllama_cache:get_counters()),
+            {ok, #{generated := [_, _, _]}} = erllama_model:complete(
+                <<"test_model">>, long_prompt(), #{response_tokens => 3}
+            ),
+            ?assertEqual(Before, maps:get(saves_continued, erllama_cache:get_counters()))
+        end
+    ).
+
+%% A partial hit restores a cached prefix (8 tokens) and prefills the
+%% rest: the continued-save count starts from the restored prefix, not
+%% from zero, so 16 tokens do not reach the interval of 10.
+first_token_does_not_save_after_a_warm_prefix_test() ->
+    with_model(
+        #{continued_interval => 10, boundary_trim_tokens => 2, boundary_align_tokens => 4},
+        fun(_Cfg) ->
+            {ok, _} = erllama_model:complete(
+                <<"test_model">>, long_prompt(), #{response_tokens => 1}
+            ),
+            Before = erllama_cache:get_counters(),
+            {ok, #{generated := [_, _]} = R} = erllama_model:complete(
+                <<"test_model">>, <<(long_prompt())/binary, " 13 14">>, #{response_tokens => 2}
+            ),
+            ?assertNotEqual(cold, maps:get(cache_hit_kind, R)),
+            ?assertEqual(
+                maps:get(saves_continued, Before),
+                maps:get(saves_continued, erllama_cache:get_counters())
+            )
+        end
+    ).
+
 %% A speculative round commits several tokens at once, and when it
 %% returns the KV holds all of them. A continued save inside the round
 %% would key fewer tokens than the cells it packs, so it waits for the
@@ -936,6 +974,41 @@ prefill_only_with_parent_key_chains_warm_contexts_test() ->
 %% =============================================================================
 %% sticky-seq (session_id) admission
 %% =============================================================================
+
+%% Two first turns of one new session in flight at once each take a
+%% sequence. When both finish the session keeps one pin and the other
+%% sequence returns to the pool: none is lost until unload.
+concurrent_first_turns_of_a_session_keep_every_seq_test_() ->
+    {timeout, 30, fun() ->
+        SessionId = make_ref(),
+        with_model(
+            #{},
+            #{context_opts => #{n_seq_max => 2}, step_delay_ms => 20},
+            fun(_Cfg) ->
+                Opts = #{response_tokens => 3, session_id => SessionId},
+                {ok, A} = erllama_model:infer(
+                    <<"test_model">>, prompt_tokens(long_prompt()), Opts, self()
+                ),
+                {ok, B} = erllama_model:infer(
+                    <<"test_model">>, prompt_tokens(<<"another first turn">>), Opts, self()
+                ),
+                _ = drain_done(A, 5000),
+                _ = drain_done(B, 5000),
+                Info = erllama_model:model_info(<<"test_model">>),
+                ?assertEqual(
+                    {2, 1},
+                    {
+                        maps:get(available_seqs, Info) + maps:get(pinned_idle_seqs, Info),
+                        maps:get(pinned_idle_seqs, Info)
+                    }
+                ),
+                ?assertEqual(ok, erllama:end_session(<<"test_model">>, SessionId)),
+                ?assertEqual(
+                    2, maps:get(available_seqs, erllama_model:model_info(<<"test_model">>))
+                )
+            end
+        )
+    end}.
 
 sticky_seq_continues_on_same_session_test() ->
     %% Two requests with the same session_id. The second sees
