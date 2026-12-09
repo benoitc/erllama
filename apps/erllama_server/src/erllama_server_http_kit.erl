@@ -115,6 +115,8 @@ api_error(P, {tp_rank_lost, _}) ->
     err(P, 503, <<"a rank of the model group was lost">>, <<"model">>, tp_rank_lost);
 api_error(P, {incompatible_ranks, _}) ->
     err(P, 503, <<"rank identities differ">>, <<"model">>, incompatible_ranks);
+api_error(P, {split_model, M}) ->
+    split_model(P, M);
 api_error(P, {unknown_model, M}) ->
     err(P, 404, [<<"model '">>, to_bin(M), <<"' not found">>], <<"model">>);
 api_error(P, {model_file_missing, M}) ->
@@ -137,6 +139,10 @@ api_error(P, {bad_request, Msg, Param}) ->
     err(P, 400, Msg, Param);
 api_error(P, Other) ->
     err(P, 500, io_lib:format("~0p", [Other])).
+
+split_model(P, M) ->
+    Msg = [<<"model '">>, to_bin(M), <<"' is split across a rank group and stays loaded">>],
+    err(P, 409, Msg, <<"model">>, split_model).
 
 to_bin(B) when is_binary(B) -> B;
 to_bin(A) when is_atom(A) -> atom_to_binary(A);

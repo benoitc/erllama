@@ -7,7 +7,12 @@
 -export([
     all/0,
     serve_and_lose_rank/1,
+    unload_is_refused/1,
+    keep_alive_is_ignored/1,
+    eviction_skips_split_model/1,
     exercise/4,
+    regenerate/3,
+    split_stays/5,
     start_link/1,
     load/3,
     init/1,
@@ -15,19 +20,76 @@
     handle_cast/2
 ]).
 
-all() -> [serve_and_lose_rank].
+all() ->
+    [serve_and_lose_rank, unload_is_refused, keep_alive_is_ignored, eviction_skips_split_model].
 
 serve_and_lose_rank(Config) ->
     Dir = ?config(priv_dir, Config),
     Path = filename:join(Dir, "vocab.gguf"),
     ok = file:write_file(Path, vocab()),
     with_peer("serve", fun(S, _) ->
-        with_peer("leader", fun(_, N0) ->
-            with_peer("follower", fun(_, N1) ->
-                ok = peer:call(S, ?MODULE, exercise, [Dir, Path, N0, N1], 45000)
-            end)
+        with_ranks(fun(N0, N1) ->
+            ok = peer:call(S, ?MODULE, exercise, [Dir, Path, N0, N1], 45000)
+        end),
+        %% Losing a rank ends the other rank nodes: the next generation
+        %% starts on fresh ones.
+        with_ranks(fun(N0, N1) -> ok = peer:call(S, ?MODULE, regenerate, [Path, N0, N1], 45000) end)
+    end).
+
+%% Unloading a split model would stop rank 0 and lose the whole group:
+%% the server keeps it loaded whatever asks.
+unload_is_refused(Config) -> split_model_stays(unload, Config).
+keep_alive_is_ignored(Config) -> split_model_stays(keep_alive, Config).
+eviction_skips_split_model(Config) -> split_model_stays(evict, Config).
+
+split_model_stays(Case, Config) ->
+    Dir = filename:join(?config(priv_dir, Config), Case),
+    ok = filelib:ensure_path(Dir),
+    Path = filename:join(Dir, "vocab.gguf"),
+    ok = file:write_file(Path, vocab()),
+    with_peer("serve", fun(S, _) ->
+        with_ranks(fun(N0, N1) ->
+            ok = peer:call(S, ?MODULE, split_stays, [Case, Dir, Path, N0, N1], 45000)
         end)
     end).
+
+split_stays(Case, Dir, Path, N0, N1) ->
+    ok = application:set_env(erllama_server, data_dir, Dir),
+    ok = application:set_env(erllama_server, http, #{port => 0}),
+    {ok, _} = application:ensure_all_started(erllama_server),
+    #{id := Id, group := Group, register := Register, spec := Spec} = fixture(Path, N1),
+    {ok, _} = Register(maps:remove(draft_model, Group)),
+    _ = form(1, Path, N0, N1),
+    buffered(Spec),
+    ok = try_to_unload(Case, Id, Spec),
+    timer:sleep(300),
+    {ok, _} = erllama:whereis(Id),
+    {ok, #{status := ok, loaded := true}} = erllama_server_api:model(Id),
+    {ok, Ps} = erllama_server_api:ps(),
+    [#{managed := true, keep_alive := infinity}] = [P || #{id := I} = P <- Ps, I =:= Id],
+    [ready = maps:get(state, erpc:call(N, erllama_tp_rank_role, status, [])) || N <- [N0, N1]],
+    buffered(Spec).
+
+try_to_unload(unload, Id, _) ->
+    ?assertEqual({error, {split_model, Id}}, erllama_server_api:unload(Id)),
+    ?assertEqual({error, {split_model, Id}}, erllama_server_api:remove(Id)),
+    {ok, _} = application:ensure_all_started(inets),
+    Url = "http://127.0.0.1:" ++ integer_to_list(erllama_server_http:port()) ++ "/api/generate",
+    Body = json:encode(#{model => Id, prompt => <<>>, keep_alive => 0}),
+    {ok, {{_, 409, _}, _, Reply}} =
+        httpc:request(post, {Url, [], "application/json", Body}, [], [{body_format, binary}]),
+    ?assertMatch(#{<<"code">> := <<"split_model">>}, json:decode(Reply)),
+    ok;
+try_to_unload(keep_alive, Id, Spec) ->
+    {ok, Id} = erllama_server_api:load(Id, #{keep_alive => 0}),
+    buffered(Spec#{keep_alive => 0}),
+    ok;
+try_to_unload(evict, _, _) ->
+    ?assertEqual(none, erllama_server_models:evict_one()),
+    ok.
+
+with_ranks(Fun) ->
+    with_peer("leader", fun(_, N0) -> with_peer("follower", fun(_, N1) -> Fun(N0, N1) end) end).
 
 with_peer(Name, Fun) ->
     LibRoot = filename:dirname(code:lib_dir(erllama)),
@@ -42,23 +104,14 @@ with_peer(Name, Fun) ->
     try
         Fun(Peer, Node)
     after
-        peer:stop(Peer)
+        catch peer:stop(Peer)
     end.
 
 exercise(Dir, Path, N0, N1) ->
     ok = application:set_env(erllama_server, data_dir, Dir),
     {ok, _} = application:ensure_all_started(erllama_server),
-    Head = unicode:characters_to_binary(filename:join(Dir, "mtp.gguf")),
-    Group = #{
-        draft_model => Head,
-        group_id => <<"g">>,
-        generation => 1,
-        world => 2,
-        coordinator => <<"tp_test">>,
-        followers => [atom_to_binary(N1)]
-    },
-    Id = <<"split:latest">>,
-    Register = fun(G) -> erllama_server_api:register_model(Path, #{name => Id, group => G}) end,
+    #{id := Id, group := Group, register := Register, spec := Spec} = fixture(Path, N1),
+    #{draft_model := Head} = Group,
     {error, invalid_group} = Register(Group#{coordinator := self()}),
     {error, invalid_group} = Register(Group#{draft_model := <<"relative.gguf">>}),
     {error, invalid_group} = Register(Group#{draft_model := false}),
@@ -67,7 +120,6 @@ exercise(Dir, Path, N0, N1) ->
     ok = application:stop(erllama_server),
     {ok, _} = application:ensure_all_started(erllama_server),
     {ok, #{group := Group}} = erllama_server_api:model(Id),
-    Spec = #{model => Id, prompt => <<"x">>, opts => #{response_tokens => 3}},
     ?assertEqual({error, group_forming}, erllama_server_models:load(Id, infinity)),
     {ok, Id} = erllama:load_model(Id, #{backend => erllama_model_stub}),
     false = erllama_server_models:group_loaded(Id, Group),
@@ -89,10 +141,15 @@ exercise(Dir, Path, N0, N1) ->
             after 5000 -> error(no_token)
             end
     end,
+    true = monitor_node(N0, true),
     exit(erpc:call(N1, erlang, whereis, [?MODULE]), kill),
     receive
         {erllama_server_run, Run, #{type := error, data := #{error := {tp_rank_lost, _}}}} -> ok
     after 5000 -> error({no_loss_event, erllama_server_api:result(Run)})
+    end,
+    receive
+        {nodedown, N0} -> ok
+    after 5000 -> error(leader_node_still_up)
     end,
     {ok, #{replay := Events}} = erllama_server_api:attach(Run, self(), 0),
     ?assertEqual([error], [T || #{type := T} <- Events, lists:member(T, [done, error, cancelled])]),
@@ -104,8 +161,10 @@ exercise(Dir, Path, N0, N1) ->
     [Stored] = maps:get(<<"models">>, json:decode(Json)),
     ?assertNot(maps:is_key(<<"status">>, Stored)),
     ?assertNot(maps:is_key(<<"reason">>, Stored)),
-    [ok = erpc:call(N, application, stop, [erllama]) || N <- [N0, N1]],
-    ok = erllama_tp_coordinator:stop(C),
+    erllama_tp_coordinator:stop(C).
+
+regenerate(Path, N0, N1) ->
+    #{id := Id, group := Group, register := Register, spec := Spec} = fixture(Path, N1),
     _ = form(2, Path, N0, N1),
     {ok, #{status := ok}} = Register(maps:remove(draft_model, Group#{generation := 2})),
     buffered(Spec),
@@ -116,6 +175,26 @@ exercise(Dir, Path, N0, N1) ->
         {ok, Model} = erllama_server_api:model(Id),
         maps:get(status, Model) =:= lost andalso not maps:get(loaded, Model)
     end).
+
+fixture(Path, N1) ->
+    Dir = filename:dirname(Path),
+    Id = <<"split:latest">>,
+    Group = #{
+        draft_model => unicode:characters_to_binary(filename:join(Dir, "mtp.gguf")),
+        group_id => <<"g">>,
+        generation => 1,
+        world => 2,
+        coordinator => <<"tp_test">>,
+        followers => [atom_to_binary(N1)]
+    },
+    #{
+        id => Id,
+        group => Group,
+        register => fun(G) ->
+            erllama_server_api:register_model(Path, #{name => Id, group => G})
+        end,
+        spec => #{model => Id, prompt => <<"x">>, opts => #{response_tokens => 3}}
+    }.
 
 form(Gen, Path, N0, N1) ->
     {ok, C} = erllama_tp_coordinator:start(tp_test, {<<"g">>, Gen}, 2, 5000),

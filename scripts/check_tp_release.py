@@ -246,12 +246,13 @@ def run(root, model, tmp, stack, mismatch, tls):
     assert answer.strip(), body
     print("Three releases ready. Both CPU ranks verified the chat reply:", repr(answer))
     stop(processes["rank1"])
-    await_status(processes["rank0"], ports["rank0"], "/ready", 503)
+    # A rank of a ready group may be waiting on its lost peer in a collective:
+    # the coordinator kills the surviving rank's process.
+    processes["rank0"].wait(timeout=30)
     await_status(processes["serve"], ports["serve"], "/ready", 503)
     check_group(ports["serve"], "lost", "tp_rank_lost", slots=2)
-    check_rank(ports["rank0"], 0, "lost", "tp_rank_lost")
     check_refused(ports["serve"], "tp_rank_lost")
-    print("Follower stopped. The serving node and surviving rank both returned 503.")
+    print("Follower stopped. The coordinator ended rank 0 and the serving node returned 503.")
 
 
 if __name__ == "__main__":
