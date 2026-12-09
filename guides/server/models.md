@@ -180,7 +180,7 @@ To try early first-token sampling for a local GGUF, register the path with
 `erllama load /path/to/model.gguf --early-stream-token`, or set
 `early_stream_token => true` in its registry options. This applies to
 ordinary and MTP text streams, including models served through a tensor-parallel
-group. [Behaviour and cache semantics](../generation.md#streaming)
+group. [Behaviour and cache semantics](https://hexdocs.pm/erllama/0.15.0/generation.html#streaming)
 
 ## Memory pressure
 
