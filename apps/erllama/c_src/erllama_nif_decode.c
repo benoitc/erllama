@@ -1384,6 +1384,7 @@ ERL_NIF_TERM nif_media_prefill(ErlNifEnv *env, int argc,
                 why = aborted ? atom_decode_aborted : atom_decode_failed;
                 break;
             case -6: why = atom_context_overflow; break;
+            case -7: why = enif_make_atom(env, "prompt_ends_with_media"); break;
             default: why = atom_exception; break;
         }
         return erllama_error(env, why);

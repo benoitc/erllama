@@ -113,6 +113,17 @@ this project adheres to [Semantic Versioning](https://semver.org).
   the drafter now returns `{error, incompatible_draft_model}` and the
   request decodes without drafting.
 
+- A speculative request stopped by a stop string in the middle of a
+  round no longer saves or keeps state it could not trim back. When a
+  model's memory refused that trim, the finish checkpoint and the
+  session kept tokens past the end of the reply. The request now skips
+  both.
+
+- A prompt that ends on an image or audio, with a projector that adds no
+  text after it, is now refused with
+  `{media_failed, prompt_ends_with_media}` before any decoding. Before,
+  the request had no output to sample.
+
 ## [0.14.0] - 2026-11-28
 
 ### Added

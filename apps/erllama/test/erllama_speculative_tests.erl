@@ -342,6 +342,49 @@ spec_step_timeout_reaches_callers_test() ->
 %% MTP rounds for several requests
 %% =============================================================================
 
+%% A stop string inside an MTP round leaves the round's later tokens in
+%% the KV, and the trim back to the reply can fail (a recurrent memory
+%% refusing a rollback deeper than its snapshots). The request then
+%% neither saves nor pins that untrimmed state.
+untrimmed_overshoot_is_not_saved_or_pinned_test() ->
+    Session = make_ref(),
+    with_model(#{stub_reply => <<"abcdefghijkl">>, fail_seq_rm_last => true}, fun(Id) ->
+        {ok, R} = erllama:complete(Id, <<"xyzw">>, #{
+            response_tokens => 10,
+            speculative => #{type => mtp, n_max => 4},
+            stop_sequences => [<<"cd">>],
+            session_id => Session
+        }),
+        ?assertEqual(stop, maps:get(finish_reason, R)),
+        ?assertEqual(undefined, maps:get(finish_key, R, undefined)),
+        {ok, Info} = erllama:model_info(Id),
+        ?assertEqual({1, 0}, {maps:get(available_seqs, Info), maps:get(pinned_idle_seqs, Info)})
+    end).
+
+%% Turn 2 of a pinned session stops inside a round and cannot trim: the
+%% session loses its pin along with the sequence, so a later turn finds
+%% no session rather than a pin on a wiped, idle sequence.
+untrimmed_overshoot_on_a_later_turn_drops_the_pin_test() ->
+    Session = make_ref(),
+    with_model(#{stub_reply => <<"abcdefghijkl">>, fail_seq_rm_last => true}, fun(Id) ->
+        {ok, _} = erllama:complete(Id, <<"xyzw">>, #{response_tokens => 3, session_id => Session}),
+        {ok, Turn1} = erllama:model_info(Id),
+        ?assertEqual(1, maps:get(pinned_idle_seqs, Turn1)),
+        {ok, Ref} = erllama:continue(Id, [$q], #{
+            response_tokens => 10,
+            speculative => #{type => mtp, n_max => 4},
+            stop_sequences => [<<"cd">>],
+            session_id => Session
+        }),
+        {ok, _} = erllama:collect(Ref, 5000),
+        {ok, Info} = erllama:model_info(Id),
+        ?assertEqual({1, 0}, {maps:get(available_seqs, Info), maps:get(pinned_idle_seqs, Info)}),
+        ?assertEqual(
+            {error, no_session},
+            erllama:continue(Id, [$r], #{response_tokens => 1, session_id => Session})
+        )
+    end).
+
 mtp_opts(N) ->
     #{response_tokens => N, speculative => #{type => mtp, n_max => 2}}.
 
