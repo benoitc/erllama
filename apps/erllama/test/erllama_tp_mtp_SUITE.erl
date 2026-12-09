@@ -15,6 +15,8 @@
 %%                          of the ordinary run's top two there
 %%   rollback_state_matches every row after rounds against a fresh
 %%                          prefill of the same tokens
+%%   drafter_follows_seq_rm a request after a finished one still drafts:
+%%                          the finished one's cells left the drafter
 %%   mtp_batch              batched rounds for several sequences:
 %%                          forced accept and reject, cancel, the
 %%                          checkpoint regression, then speed
@@ -55,7 +57,7 @@
 
 -export([mtp_batch/1, mtp_scheduler/1, server_bench/1, cache_multiturn/1]).
 -export([mtp_batch_repeated_sampler/1, mtp_batch_refusal_names_sequence/1]).
--export([early_stream_http/1, refused_trim_keeps_group/1]).
+-export([early_stream_http/1, refused_trim_keeps_group/1, drafter_follows_seq_rm/1]).
 -export([expert_dispatch/1, expert_dispatch_tokens/1, expert_dispatch_http/1]).
 -export([all/0, init_per_suite/1, end_per_suite/1]).
 -export([mtp_decode/1, divergence_margin/1, rollback_state_matches/1, verify_profile/1]).
@@ -98,6 +100,7 @@ all() ->
         divergence_margin,
         rollback_state_matches,
         refused_trim_keeps_group,
+        drafter_follows_seq_rm,
         mtp_batch,
         mtp_scheduler,
         server_bench,
@@ -1666,6 +1669,63 @@ refused_trim_keeps_group(Config) ->
         ok = peer:call(S, erllama_tp_rank, backend, [R0, seq_rm, [0]]),
         ?assertEqual(Before, Result())
     end).
+
+%% A finished request's cells leave the drafter as well as the target.
+%% The drafter's context has the target's 512 cells. Request 0 (400
+%% tokens and a few rounds) ends and its sequence is removed, as the
+%% scheduler does; request 1 (300 tokens, prefilled in pieces as a long
+%% prompt is) then only fits in the drafter if request 0's cells went
+%% too. A drafter that runs out of cells part way lags the target and
+%% fails every later catch-up and draft: no guesses at all.
+drafter_follows_seq_rm(Config) ->
+    COpts = maps:merge(?COPTS, #{n_ctx => 512, n_batch => 512}),
+    serve(Config, COpts, fun(S, G, R0) ->
+        Be = fun(F, A) -> peer:call(S, erllama_tp_rank, backend, [R0, F, A], 600000) end,
+        Text = fun(Ps) ->
+            iolist_to_binary(lists:join(<<" ">>, lists:append(lists:duplicate(10, Ps))))
+        end,
+        Toks0 = chat(S, G, Text(dec_prompts())),
+        Toks1 = chat(S, G, Text(lists:reverse(dec_prompts()))),
+        ?assert(length(Toks0) >= 400 andalso length(Toks1) >= 300),
+        {ok, Sm0} = Be(sampler_new, [#{temperature => 0.0}]),
+        {ok, Sm1} = Be(sampler_new, [#{temperature => 0.0}]),
+        {ok, Mtp} = Be(spec_new, [#{type => mtp, n_max => 2}]),
+        Prefill = fun(Q, Toks) ->
+            [{ok, [{Q, prefilled}]} = Be(step, [[{Q, {prefill, P}}]]) || P <- pieces(Toks, 32)]
+        end,
+        Rounds = fun(Q, Sm, N) ->
+            [{ok, [_], _} = Be(mtp_step_batch, [Mtp, [{Sm, Q, auto}], 2]) || _ <- lists:seq(1, N)]
+        end,
+        K0 = mtp_stats(S, R0),
+        Prefill(0, lists:sublist(Toks0, 400)),
+        _ = Rounds(0, Sm0, 4),
+        First = diff(mtp_stats(S, R0), K0),
+        ok = Be(seq_rm, [0]),
+        K1 = mtp_stats(S, R0),
+        Prefill(1, lists:sublist(Toks1, 300)),
+        _ = Rounds(1, Sm1, 6),
+        Second = diff(mtp_stats(S, R0), K1),
+        Counters = fun(K) ->
+            maps:with([rounds, drafted, accepted, process_failures, misaligned], K)
+        end,
+        ct:pal("request 0: ~p~nrequest 1, after request 0 was removed: ~p", [
+            Counters(First), Counters(Second)
+        ]),
+        ?assert(maps:get(drafted, First) > 0),
+        case Second of
+            #{drafted := D, process_failures := 0, misaligned := 0} when D > 0 ->
+                ok;
+            _ ->
+                ct:fail("request 1 should draft with no catch-up failure or misaligned round: ~p", [
+                    Counters(Second)
+                ])
+        end
+    end).
+
+pieces(L, N) when length(L) =< N -> [L];
+pieces(L, N) ->
+    {H, T} = lists:split(N, L),
+    [H | pieces(T, N)].
 
 model_opts() ->
     case os:getenv("ERLLAMA_TP_MTP_SPLIT") of

@@ -301,10 +301,10 @@ ERL_NIF_TERM nif_kv_seq_rm(ErlNifEnv *env, int argc,
         return erllama_error(env, atom_released);
     }
     int rc = erllama_ctx_seq_rm(env, c, seq_id, p0, p1);
-    const uint8_t *id = NULL;
-    struct erllama_mtp *m = erllama_ctx_dspark(c, &id);
-    if (rc == 0 && m) {
-        erllama_mtp_seq_rm(m, seq_id, p0, p1);
+    /* The drafter shares the target's cell budget: cells of a finished
+     * sequence left there would crowd out the live ones. */
+    if (rc == 0) {
+        erllama_ctx_mtp_seq_rm(c, seq_id, p0, p1);
     }
     /* Removing cells invalidates last-decode logits; force a fresh
      * prefill before the next sample. */

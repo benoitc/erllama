@@ -164,10 +164,14 @@ struct erllama_mtp *erllama_ctx_dspark(erllama_context_t *c, const uint8_t **ide
     return c->mtp->m;
 }
 
-void erllama_ctx_mtp_seq_reset(erllama_context_t *c, int seq) {
+void erllama_ctx_mtp_seq_rm(erllama_context_t *c, int seq, int p0, int p1) {
     if (c->mtp && c->mtp->m) {
-        erllama_mtp_seq_rm(c->mtp->m, seq, 0, -1);
+        erllama_mtp_seq_rm(c->mtp->m, seq, p0, p1);
     }
+}
+
+void erllama_ctx_mtp_seq_reset(erllama_context_t *c, int seq) {
+    erllama_ctx_mtp_seq_rm(c, seq, 0, -1);
 }
 
 void erllama_ctx_mtp_release(ErlNifEnv *env, erllama_context_t *c) {

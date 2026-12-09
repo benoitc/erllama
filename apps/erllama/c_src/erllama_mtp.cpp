@@ -161,6 +161,11 @@ extern "C" struct erllama_mtp *erllama_mtp_new(struct llama_model *draft, struct
                 return nullptr;
             }
         } else {
+            // common_speculative_init asserts on this, which aborts the VM.
+            if (llama_model_n_embd_out(draft) != llama_model_n_embd_out(target)) {
+                *why = "incompatible_draft_model";
+                return nullptr;
+            }
             cp.ctx_type = LLAMA_CONTEXT_TYPE_MTP;
         }
         m = new erllama_mtp();
@@ -288,11 +293,11 @@ extern "C" void erllama_mtp_process(struct erllama_mtp *m, const struct erllama_
     }
     if (!ok) {
         m->counters.process_failures++;
-        if (m->dspark) {
-            for (uint32_t s = 0; s < m->n_seq; ++s) {
-                if (m->first_pos[s] >= 0) {
-                    erllama_mtp_seq_rm(m, static_cast<llama_seq_id>(s), 0, -1);
-                }
+        // A sequence left behind fails llama.cpp's position check on every
+        // later batch it joins, and takes the batch's other sequences with it.
+        for (uint32_t s = 0; s < m->n_seq; ++s) {
+            if (m->first_pos[s] >= 0) {
+                erllama_mtp_seq_rm(m, static_cast<llama_seq_id>(s), 0, -1);
             }
         }
     }
