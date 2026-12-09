@@ -61,7 +61,9 @@ tuples at the `to` pid (default: the caller):
 - `{logprobs, Entry}` - per-token logprobs when requested (below)
 - `{thinking, Bin}` / `{thinking_end, Sig}` - extended-thinking track
 - `{done, Stats}` - terminal success
-- `{error, Reason}` - terminal failure; no `done` follows
+- `{error, Reason}` - terminal failure; no `done` follows. When the
+  model process dies, the stream ends with
+  `{error, {model_down, Reason}}`.
 
 When you do not want to write the receive loop, fold the stream:
 
@@ -159,10 +161,20 @@ Thinking tokens do not land in `reply` or in the cache keys.
 
 Speculative decoding drafts several tokens ahead and has the model
 check them in one batched decode, so a tick can commit more than one
-token. You turn it on per request with the `speculative` option; the
-output does not change, only the latency. Two drafters are built in:
-an ngram table (`speculative => true`) and the model's own MTP head
-(`speculative => #{type => mtp}`).
+token. Three drafters are built in: an ngram table
+(`speculative => true`), the model's own MTP head
+(`speculative => #{type => mtp}`) and a DSpark draft model (see
+[configuration](configuration.md#speculation)). You turn ngram and MTP
+on per request with the `speculative` option. DSpark drafting is on by
+default whenever a DSpark `draft_model` is loaded; `speculative => false`
+turns it off for a request.
+
+The model checks every drafted token against its own choice, so a
+draft never puts a token in the output the model would reject. The
+check runs several tokens in one batch, though, and with MTP or
+DSpark drafting, and on hybrid models, a token where the two best
+choices are almost tied can come out differently from one-token
+decoding.
 
 ### Ngram drafting
 
@@ -221,6 +233,8 @@ just chose, in one batch.
 
 `n_max` defaults to 2 and accepts at most 16; the map takes no other
 key. A request without a loaded `draft_model` decodes without drafts.
+An MTP head whose hidden size differs from the model's is refused when
+drafting starts, and requests decode without drafts.
 
 - Greedy requests only: the guesses are checked against the most
   likely token, so a request with `temperature` above 0 or a
@@ -240,14 +254,14 @@ key. A request without a loaded `draft_model` decodes without drafts.
 ### When a request does not draft
 
 The `speculative` option never fails a request: when a condition is
-not met, the request decodes normally. For both drafters:
+not met, the request decodes normally. For every drafter:
 
 - a request with `thinking => enabled` does not draft;
 - a request with `logprobs` set does not draft;
 - a llama model loaded with thinking markers configured refuses
   speculation for every request;
-- a recurrent or hybrid model drafts only with MTP and enough
-  `n_rs_seq` snapshots.
+- a recurrent or hybrid model drafts only with MTP or DSpark and
+  enough `n_rs_seq` snapshots.
 
 [Configuration](configuration.md#speculation) lists the full set,
 including the limits of MTP rounds that hold several requests. Check

@@ -6,7 +6,7 @@ top of erllama instead of a separate embedding service.
 
 ## Load with embeddings enabled
 
-The context must be opened in embeddings mode:
+For an embedding model, open the context in embeddings mode:
 
 ```erlang
 {ok, M} = erllama:load_model(#{
@@ -56,10 +56,13 @@ cosine(A, B) ->
 
 ## Notes
 
-- Calling `embed/2` on a context without `embeddings => true`
-  returns an error; generation calls on an embeddings context are
-  equally not supported. Load two model instances when you need
-  both (they share the cache infrastructure, not the weights).
+- A generation model can embed too, while it is idle: the call turns
+  embeddings on for itself and restores the context's own setting
+  afterwards. `embed/2` and `embed_batch/2` return `{error, busy}`
+  while the model has requests in flight or a pinned session holds
+  sequence 0. If you embed while you generate, load a dedicated
+  embedding model with `embeddings => true` next to the
+  generation model.
 - Inputs longer than `n_ctx` fail with `{error, context_overflow}`;
   chunk your documents first.
 - The stub backend returns deterministic 16-dimensional vectors, so

@@ -350,7 +350,8 @@ coordinator started without a group key watches the ranks passed to
 server release starts, watches the ranks that enrolled from the
 `tp_rank` setting once every one of them has loaded; a rank lost before
 that leaves the others `lost` without killing them. It never kills its
-own node.
+own node. A rank role that stops, even on a graceful node shutdown,
+exits its rank with `shutdown`, which counts as abnormal.
 
 After rank loss, form a new group and communicator under a new generation.
 

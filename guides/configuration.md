@@ -280,8 +280,10 @@ stages are skipped entirely, as upstream does.
 
 The per-request `speculative` option enables draft-model-free ngram
 speculation (see [generating text](generation.md#speculative-decoding)
-for usage). It is a decode strategy, not a sampler stage: output is
-unchanged, only latency improves. `speculative => #{type => mtp,
+for usage). It is a decode strategy, not a sampler stage: the model
+checks every drafted token against its own choice. With MTP or DSpark
+drafting, and on hybrid models, the batched check can still flip a
+near-tied token compared with one-token decoding. `speculative => #{type => mtp,
 n_max => 2}` drafts with an MTP head instead (experimental): load the
 head with the model as `draft_model` (a GGUF path) and, optionally,
 `draft_model_opts` (its load options; `load_mtp => true` is always
@@ -298,8 +300,9 @@ python3 bench/reports/2026-11-25-deepseek-dspark/probe/weights.py head.gguf targ
 ```
 
 Prefix checkpoints carry the target KV and the head's per-sequence state.
-Changing the head starts a separate cache namespace. A lone greedy request with thinking off
-can then draft up to two guesses per round. Set `speculative => false`
+Changing the head starts a separate cache namespace. DSpark drafting is
+on by default once the head is loaded: a lone greedy request with thinking off
+drafts up to two guesses per round. Set `speculative => false`
 on a request to decode ordinarily, or `#{type => dspark, n_max => 1}`
 to cap the round at one guess. Concurrent requests share ordinary decode
 steps. A remaining eligible request can draft again once it is alone.
@@ -310,11 +313,12 @@ cold replies diverged from ordinary one-token greedy decoding. Use
 | Key | Default | Meaning |
 |---|---|---|
 | `n_match` | 24 | Ngram only. Token window hashed for the lookup. Smaller windows draft more but mispredict more. |
-| `n_max` | 64 (ngram), 2 (MTP) | Cap on drafted tokens per verify tick (also bounded by `n_batch` and the remaining `response_tokens`). MTP accepts at most 16. |
+| `n_max` | 64 (ngram), 2 (MTP, DSpark) | Cap on drafted tokens per verify tick (also bounded by `n_batch` and the remaining `response_tokens`). MTP accepts at most 16, DSpark 1 or 2. |
 | `n_min` | 48 | Ngram only. Drafts shorter than this are discarded rather than verified. |
 
-The MTP map takes only `type` and `n_max`; any other key, or an
-`n_max` above 16, fails the request with
+The MTP and DSpark maps take only `type` and `n_max`; any other key,
+or an `n_max` above 16 (MTP) or other than 1 or 2 (DSpark), fails the
+request with
 `{error, {invalid_option, speculative, _}}`.
 
 The speculator is one shared table per model, sized 16 MiB,
