@@ -337,6 +337,14 @@ extern "C" int erllama_mtmd_prefill_run(
         if (trc != 0) {
             return -3;
         }
+        /* Only a text chunk gets a logits row: a prompt ending on its
+         * image or audio would leave the request nothing to sample. */
+        size_t n_chunks = mtmd_input_chunks_size(chunks.ptr.get());
+        if (n_chunks == 0 ||
+            mtmd_input_chunk_get_type(mtmd_input_chunks_get(chunks.ptr.get(), n_chunks - 1)) !=
+                MTMD_INPUT_CHUNK_TYPE_TEXT) {
+            return -7;
+        }
 
         llama_pos total_pos = mtmd_helper_get_n_pos(chunks.ptr.get());
         size_t total_tokens = mtmd_helper_get_n_tokens(chunks.ptr.get());

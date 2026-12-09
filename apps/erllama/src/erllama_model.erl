@@ -437,6 +437,10 @@
     %% True while a speculative round's tokens are committed one by one:
     %% continued saves wait for the end of the round.
     in_spec_round = false :: boolean(),
+    %% True when the trim back to context_tokens after a stop inside a
+    %% round failed: the KV holds more than the tokens, so the request
+    %% neither saves nor pins it.
+    kv_untrimmed = false :: boolean(),
     %% False once the backend refused this request's sampler in a
     %% batched MTP round even without guesses (`not_supported'): the
     %% request then keeps every later tick on the ordinary step.
@@ -3449,13 +3453,15 @@ apply_spec_committed(SeqId, [Tok | Rest] = All, Eog, Data) ->
 
 %% Roll KV back to exactly context_tokens after a mid-batch stop
 %% match, so the finish save and session pinning (both keyed on
-%% context_tokens) see consistent state. Best-effort: recurrent
-%% memories are gated off speculation, so the trim cannot fail on
-%% the llama backend.
+%% context_tokens) see consistent state. A recurrent memory can refuse
+%% a rollback deeper than its snapshots: the request then keeps no
+%% save and no pin of that state.
 spec_trim_overshoot(SeqId, Data) ->
     Req = maps:get(SeqId, Data#data.req_table),
-    _ = backend_seq_rm_from(SeqId, length(Req#req.context_tokens), Data),
-    Data.
+    case backend_seq_rm_from(SeqId, length(Req#req.context_tokens), Data) of
+        ok -> Data;
+        {error, _} -> put_req(Data, Req#req{kv_untrimmed = true})
+    end.
 
 spec_record_feedback(_SeqId, 0, _NAcc, _SpecRef, Data) ->
     Data;
@@ -4115,6 +4121,17 @@ release_or_pin_seq(#req{session_id = undefined, seq_id = SeqId}, Data) ->
     _ = release_seq(SeqId, Data),
     Data#data{idle_seq_ids = [SeqId | Data#data.idle_seq_ids]};
 release_or_pin_seq(
+    #req{kv_untrimmed = true, session_id = SessionId, seq_id = SeqId} = Req, Data
+) ->
+    %% A later turn of a pinned session runs on the pinned seq: drop
+    %% that pin with the seq, so no pin points at a released seq.
+    SessionSeq =
+        case maps:find(SessionId, Data#data.session_seq) of
+            {ok, {SeqId, _, _}} -> maps:remove(SessionId, Data#data.session_seq);
+            _ -> Data#data.session_seq
+        end,
+    release_or_pin_seq(Req#req{session_id = undefined}, Data#data{session_seq = SessionSeq});
+release_or_pin_seq(
     #req{session_id = SessionId, seq_id = SeqId, context_tokens = Tokens} = _Req,
     Data
 ) ->
@@ -4767,6 +4784,8 @@ fire_save_for_tokens(Reason, Tokens, Req, Data) ->
 %% Returns `{ok, Key}` if a finish save fired. Returns `skipped` if
 %% the policy suppressed it (live token count below `min_tokens`).
 fire_finish_save_for_req(_LiveTokens, #req{pending_first = {_, _}}, _Data) ->
+    skipped;
+fire_finish_save_for_req(_LiveTokens, #req{kv_untrimmed = true}, _Data) ->
     skipped;
 fire_finish_save_for_req(_LiveTokens, #req{media = Media}, _Data) when Media =/= undefined ->
     %% Media requests bypass the cache entirely.

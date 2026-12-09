@@ -31,6 +31,7 @@
     chat_with_image_generates/1,
     raw_stream_with_marker/1,
     marker_count_mismatch_fails/1,
+    prompt_ending_with_media/1,
     media_session_rejected/1,
     sequential_media_requests/1,
     audio_chat_generates/1
@@ -47,6 +48,7 @@ all() ->
         chat_with_image_generates,
         raw_stream_with_marker,
         marker_count_mismatch_fails,
+        prompt_ending_with_media,
         media_session_rejected,
         sequential_media_requests,
         audio_chat_generates
@@ -190,6 +192,30 @@ marker_count_mismatch_fails(Config) ->
         end,
     ?assertMatch({error, {media_failed, _}}, Result),
     %% The model recovers for the next request.
+    {ok, R} = erllama:complete(Model, <<"Say ok.">>, #{
+        response_tokens => 3, temperature => 0.0
+    }),
+    ?assertEqual(3, length(maps:get(generated, R))),
+    ok.
+
+%% A raw prompt ending on its image. Only a text chunk gets a logits
+%% row: a projector that adds text after the image (SmolVLM does) still
+%% gives one and the request generates; without it the request is
+%% refused before any decode. Either way it ends cleanly and the model
+%% serves the next one.
+prompt_ending_with_media(Config) ->
+    Model = ?config(model, Config),
+    {ok, Ref} = erllama:stream(Model, <<"<|im_start|>User: <__media__>">>, #{
+        response_tokens => 4,
+        temperature => 0.0,
+        media => [image_part()]
+    }),
+    Result = erllama:collect(Ref, 60000),
+    ct:pal("prompt ending on the image: ~p", [Result]),
+    case Result of
+        {ok, Done} -> ?assertEqual(4, length(maps:get(generated, Done)));
+        {error, Why} -> ?assertEqual({media_failed, prompt_ends_with_media}, Why)
+    end,
     {ok, R} = erllama:complete(Model, <<"Say ok.">>, #{
         response_tokens => 3, temperature => 0.0
     }),

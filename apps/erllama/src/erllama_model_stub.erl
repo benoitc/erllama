@@ -389,12 +389,7 @@ stub_step_op({SeqId, {prefill, _Tokens}}, _S) ->
     {SeqId, prefilled};
 stub_step_op({SeqId, {decode, Cursor}}, #stub{reply = R}) when is_tuple(R) ->
     I = atomics:add_get(Cursor, 1, 1),
-    Eog =
-        case I >= tuple_size(R) of
-            true -> 1;
-            false -> 0
-        end,
-    {SeqId, {token, element(min(I, tuple_size(R)), R), Eog}};
+    {SeqId, {token, element(min(I, tuple_size(R)), R), reply_eog(I, R)}};
 stub_step_op({SeqId, {decode, Sampler}}, #stub{thinking_capable = false}) ->
     decode_token(SeqId, Sampler);
 stub_step_op({SeqId, {decode, Sampler}}, #stub{thinking_capable = true}) ->
@@ -493,6 +488,8 @@ spec_step(S, Sampler, SeqId, {dspark, Ref, N}) ->
         {ok, {spec, Toks, Eog, Acc}} -> {ok, {spec, Toks, Eog, Acc, N}};
         {error, _} = E -> E
     end;
+spec_step(#stub{reply = R}, Cursor, SeqId, {mtp, _SpecRef, MaxDraft}) when is_tuple(R) ->
+    reply_round(R, Cursor, SeqId, MaxDraft);
 spec_step(_S, Sampler, SeqId, {mtp, _SpecRef, MaxDraft}) ->
     case take_spec_wedge() of
         undefined ->
@@ -516,6 +513,19 @@ spec_step(_S, Sampler, SeqId, Draft) ->
         Reason ->
             {error, Reason}
     end.
+
+%% With a fixed reply every guess is the reply's next character, so a
+%% lone MTP round commits the next MaxDraft + 1 of them.
+reply_round(R, Cursor, SeqId, MaxDraft) ->
+    record_mtp_call({lone, SeqId, MaxDraft}),
+    I0 = atomics:get(Cursor, 1),
+    N = max(1, min(MaxDraft + 1, tuple_size(R) - I0)),
+    I = atomics:add_get(Cursor, 1, N),
+    Toks = [element(J, R) || J <- lists:seq(I0 + 1, min(I, tuple_size(R)))],
+    {ok, {spec, Toks, reply_eog(I, R), N - 1}}.
+
+reply_eog(I, R) when I >= tuple_size(R) -> 1;
+reply_eog(_I, _R) -> 0.
 
 %% A batched MTP round. A sequence armed by refuse_mtp_seq/2 is refused
 %% as the NIF does, before anything runs: `not_greedy' when it drafts,
