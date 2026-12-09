@@ -699,5 +699,12 @@ rank_pids(Config) ->
     ?config(ranks, Config).
 
 stop_ranks(_Config, Ranks) ->
-    [catch peer:call(P, erllama_tp_rank, stop, [R], 30000) || {P, R} <- Ranks],
+    [
+        try
+            peer:call(P, erllama_tp_rank, stop, [R], 30000)
+        catch
+            _:_ -> ok
+        end
+     || {P, R} <- Ranks
+    ],
     ok.

@@ -160,7 +160,11 @@ store_crash_recovers(Config) ->
     exit(whereis(erllama_server_convs), kill),
     ok = wait(fun() ->
         is_pid(whereis(erllama_server_convs)) andalso
-            (catch unresolved(Conv)) =:= [<<"c1">>]
+            (try
+                unresolved(Conv)
+            catch
+                _:_ -> down
+            end) =:= [<<"c1">>]
     end),
     check_repaired(Conv, Ws),
     %% And again after a full restart: the repair was written down.

@@ -100,7 +100,14 @@ split_matches_one_gpu(Config) ->
             split_against(Ranks, Model, Prompt, Ref)
         after
             erllama_tp_hosts:stop_ranks(Ranks),
-            [catch peer:stop(Pr) || Pr <- Peers]
+            [
+                try
+                    peer:stop(Pr)
+                catch
+                    _:_ -> ok
+                end
+             || Pr <- Peers
+            ]
         end
     end).
 
@@ -182,7 +189,11 @@ one_gpu_four_streams(Config) ->
         ],
         report_batching("one GB10", Solo, Many)
     after
-        catch peer:stop(P)
+        try
+            peer:stop(P)
+        catch
+            _:_ -> ok
+        end
     end.
 
 %% Four prompts of different lengths streamed at once through

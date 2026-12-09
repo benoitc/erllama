@@ -73,8 +73,8 @@ rebar.config           shared tooling for both apps
 
 ## Build and test
 
-Run every command from the repository root. You need Erlang/OTP 28 (28.3
-is tested), rebar3 3.25+, CMake and a C/C++ toolchain.
+Run every command from the repository root. You need Erlang/OTP 28 or 29
+(both are tested), rebar3 3.25+, CMake and a C/C++ toolchain.
 
 ```bash
 rebar3 compile    # builds the vendored llama.cpp and the NIF on first run

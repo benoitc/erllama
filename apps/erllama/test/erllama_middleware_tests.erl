@@ -118,7 +118,14 @@ facade_ops_all_wrapped_test() ->
             fun() -> erllama:prefill_only(Id, Toks, #{}) end,
             fun() -> erllama:continue(Id, Toks, #{session_id => Session, response_tokens => 1}) end
         ],
-        [catch F() || F <- Calls],
+        [
+            try
+                F()
+            catch
+                _:_ -> ok
+            end
+         || F <- Calls
+        ],
         Ops = [Op || {op, Op} <- collect(length(Calls))],
         ?assertEqual(
             [

@@ -177,7 +177,14 @@ form_group(RankPeers, Coord, Gen, Timeout) ->
     [{P, Pid} || {P, {ok, Pid}} <- lists:zip(RankPeers, Starts)].
 
 stop_ranks(Ranks) ->
-    [catch peer:call(P, erllama_tp_rank, stop, [R], 30000) || {P, R} <- Ranks],
+    [
+        try
+            peer:call(P, erllama_tp_rank, stop, [R], 30000)
+        catch
+            _:_ -> ok
+        end
+     || {P, R} <- Ranks
+    ],
     ok.
 
 %% `Path' under the node's home unless absolute.
@@ -214,7 +221,7 @@ parallel(Funs) ->
     Refs = [
         begin
             Ref = make_ref(),
-            spawn(fun() -> Self ! {Ref, catch F()} end),
+            spawn(fun() -> Self ! {Ref, caught(F)} end),
             Ref
         end
      || F <- Funs
@@ -226,6 +233,16 @@ parallel(Funs) ->
         end
      || Ref <- Refs
     ].
+
+%% What `catch F()' gave: callers match on these results.
+caught(F) ->
+    try
+        F()
+    catch
+        throw:T -> T;
+        error:E:St -> {'EXIT', {E, St}};
+        exit:X -> {'EXIT', X}
+    end.
 
 %% -----------------------------------------------------------------------------
 %% A split model served from its own node
@@ -327,9 +344,26 @@ complete_stats(S, #{id := Id}, Prompt) ->
     {G, Stats}.
 
 stop_group(#{id := Id, coord := C, rank_peers := Peers, serving := S}) ->
-    _ = catch peer:call(S, erllama, unload, [Id], 60000),
-    _ = catch peer:call(S, erllama_tp_coordinator, stop, [C], 10000),
-    [catch peer:stop(P) || P <- Peers],
+    _ =
+        (try
+            peer:call(S, erllama, unload, [Id], 60000)
+        catch
+            _:_ -> ok
+        end),
+    _ =
+        (try
+            peer:call(S, erllama_tp_coordinator, stop, [C], 10000)
+        catch
+            _:_ -> ok
+        end),
+    [
+        try
+            peer:stop(P)
+        catch
+            _:_ -> ok
+        end
+     || P <- Peers
+    ],
     ok.
 
 long_prompt(N) ->

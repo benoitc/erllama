@@ -285,7 +285,11 @@ kv_format_in_cache_key(Config) ->
         #{ctx_params_hash := OtherHash} = erllama_model:cache_key_meta(Other),
         ?assertNotEqual(Hash, OtherHash)
     after
-        catch erllama_model:stop(Other)
+        try
+            erllama_model:stop(Other)
+        catch
+            _:_ -> ok
+        end
     end,
     ok.
 
@@ -348,7 +352,11 @@ quant_type_detected_from_model(Config) ->
         ?assertEqual(Bits, maps:get(quant_bits, Info)),
         ?assertEqual(QT, maps:get(quant_type, erllama_model:cache_key_meta(Detected)))
     after
-        catch erllama_model:stop(Detected)
+        try
+            erllama_model:stop(Detected)
+        catch
+            _:_ -> ok
+        end
     end,
     %% init_per_testcase's model passes quant_type => f16 explicitly.
     ?assertEqual(f16, maps:get(quant_type, erllama_model:model_info(?config(model, Config)))),
@@ -447,7 +455,11 @@ ram_tier_cold_then_warm(Config) ->
                 (maps:get(hits_longest_prefix, After) - maps:get(hits_longest_prefix, Mid)),
         ?assert(Warm >= 1)
     after
-        catch erllama_model:stop(Model)
+        try
+            erllama_model:stop(Model)
+        catch
+            _:_ -> ok
+        end
     end,
     ok.
 
@@ -464,7 +476,11 @@ fingerprint_derived_without_config(Config) ->
         try
             maps:get(fingerprint, erllama_model:cache_key_meta(Id))
         after
-            catch erllama_model:stop(Id)
+            try
+                erllama_model:stop(Id)
+            catch
+                _:_ -> ok
+            end
         end
     end,
     A = Fp(<<"fp_a">>, #{}),

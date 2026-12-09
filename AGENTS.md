@@ -8,8 +8,9 @@ model of the code is in [internals/overview.md](internals/overview.md).
 
 erllama is a native Erlang/OTP wrapper around llama.cpp providing
 OpenAI-compatible inference with full supervision and a tiered KV
-cache. Requires Erlang/OTP 28 (28.3 is the tested toolchain; a newer
-OTP can break the `warnings_as_errors` build) and rebar3 3.25+.
+cache. Requires Erlang/OTP 28 or 29 (CI builds and tests both; the build uses
+`warnings_as_errors`, so code must compile cleanly on both) and rebar3
+3.25+.
 
 A rebar3 umbrella. Run every rebar3 command from the repository root.
 
