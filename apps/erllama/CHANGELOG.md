@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-09
+
 ### Upgrading
 
 - Every machine of a tensor-parallel group must run the same erllama
@@ -1636,7 +1638,8 @@ Initial public release.
 
 Same idea as [antirez/ds4](https://github.com/antirez/ds4).
 
-[Unreleased]: https://github.com/benoitc/erllama/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/benoitc/erllama/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/benoitc/erllama/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/benoitc/erllama/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/benoitc/erllama/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/benoitc/erllama/compare/v0.11.0...v0.12.0

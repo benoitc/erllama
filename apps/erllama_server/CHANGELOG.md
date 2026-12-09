@@ -6,6 +6,8 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-09
+
 ### Upgrading
 
 - Stopping any one rank release of a loaded split model, including with
