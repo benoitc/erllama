@@ -17,6 +17,12 @@
 %%
 %% Models loaded directly through erllama (not from the registry) can
 %% be used by name but are never unloaded by this module.
+%%
+%% A split model (a registry entry with a `group') is never unloaded
+%% here: stopping it stops rank 0, which loses the whole group until
+%% every rank restarts with a new generation. Keep-alives do not apply
+%% to it, eviction skips it, and `unload/1' refuses it while it is
+%% loaded with `{split_model, Id}'.
 
 -behaviour(gen_server).
 -behaviour(erllama_model_evictor).
@@ -237,17 +243,19 @@ handle_call({unload, Id}, From, #state{unloading = U} = St) when is_map_key(Id, 
     %% Already going: answer when it is gone.
     {noreply, St#state{unloading = U#{Id := [{From, unloaded} | maps:get(Id, U)]}}};
 handle_call({unload, Id}, From, #state{models = Ms} = St) ->
-    case maps:take(Id, Ms) of
-        {M, Ms1} ->
-            maps:foreach(fun(_, Mon) -> erlang:demonitor(Mon, [flush]) end, M#model.holders);
-        error ->
-            Ms1 = Ms
-    end,
-    {noreply, begin_unload(Id, From, St#state{models = Ms1})};
+    case Ms of
+        #{Id := M} ->
+            case split(M) andalso erllama:whereis(Id) =/= {error, not_loaded} of
+                true -> {reply, {error, {split_model, Id}}, St};
+                false -> unload_managed(Id, From, St)
+            end;
+        _ ->
+            unload_managed(Id, From, St)
+    end;
 handle_call(pick_evictable, _From, #state{models = Ms, unloading = U} = St) ->
     Idle = [
         {M#model.last_used, Id}
-     || Id := M <- Ms, map_size(M#model.holders) =:= 0, not is_map_key(Id, U)
+     || Id := M <- Ms, map_size(M#model.holders) =:= 0, not is_map_key(Id, U), not split(M)
     ],
     case lists:sort(Idle) of
         [{_, Id} | _] ->
@@ -258,6 +266,15 @@ handle_call(pick_evictable, _From, #state{models = Ms, unloading = U} = St) ->
     end;
 handle_call(_Req, _From, St) ->
     {reply, {error, unknown_call}, St}.
+
+unload_managed(Id, From, #state{models = Ms} = St) ->
+    case maps:take(Id, Ms) of
+        {M, Ms1} ->
+            maps:foreach(fun(_, Mon) -> erlang:demonitor(Mon, [flush]) end, M#model.holders);
+        error ->
+            Ms1 = Ms
+    end,
+    {noreply, begin_unload(Id, From, St#state{models = Ms1})}.
 
 handle_cast({release, Id, Holder}, #state{models = Ms} = St) ->
     case Ms of
@@ -408,20 +425,23 @@ n_ctx(#{path := Path}, _) ->
             Default
     end.
 
+default_keep_alive(#{group := _}) ->
+    infinity;
 default_keep_alive(Entry) ->
     case maps:get(keep_alive, Entry, undefined) of
-        undefined when is_map_key(group, Entry) -> infinity;
         undefined -> erllama_server_config:get(keep_alive_ms);
         KA -> KA
     end.
+
+split(#model{entry = Entry}) -> is_map_key(group, Entry).
 
 hold(Holder, KA, #model{holders = H} = M) ->
     cancel_timer(M),
     M1 = M#model{timer = undefined, last_used = erlang:monotonic_time(millisecond)},
     M2 =
-        case KA of
-            undefined -> M1;
-            _ -> M1#model{keep_alive = KA}
+        case KA =:= undefined orelse split(M) of
+            true -> M1;
+            false -> M1#model{keep_alive = KA}
         end,
     case is_map_key(Holder, H) of
         true -> M2;

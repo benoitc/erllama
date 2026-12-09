@@ -230,6 +230,31 @@ media_waits_for_sole_active_test() ->
         end
     ).
 
+%% Two media requests waiting behind a text request: when it ends both
+%% are pending at once, and each must still get its media prefill (one
+%% at a time) instead of the model ticking without progress.
+two_pending_media_requests_both_complete_test_() ->
+    {timeout, 60, fun two_pending_media_requests_both_complete/0}.
+
+two_pending_media_requests_both_complete() ->
+    with_model(
+        #{context_opts => #{n_seq_max => 3}, step_delay_ms => 20},
+        fun(Id) ->
+            {ok, HolderRef} = erllama:stream(Id, <<"holder one">>, #{
+                response_tokens => 4
+            }),
+            {ok, A} = erllama:stream(Id, <<"a <__media__>">>, #{
+                response_tokens => 3, media => [img()]
+            }),
+            {ok, B} = erllama:stream(Id, <<"b <__media__>">>, #{
+                response_tokens => 3, media => [img()]
+            }),
+            {_HOut, _} = collect_stream(HolderRef, 30000),
+            ?assertMatch({[_, _, _], #{media := #{items := 1}}}, collect_stream(A, 10000)),
+            ?assertMatch({[_, _, _], #{media := #{items := 1}}}, collect_stream(B, 10000))
+        end
+    ).
+
 cancel_pending_media_test() ->
     with_model(
         #{context_opts => #{n_seq_max => 2}, step_delay_ms => 50},

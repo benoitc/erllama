@@ -2955,15 +2955,16 @@ media_cap_ok(audio, Caps) ->
         _ -> false
     end.
 
-%% Decide whether this tick runs a media prefill: some request is
-%% media-pending, and it is the sole active request (mtmd eval
-%% cannot co-batch with other sequences' ticks). While others are
-%% active the media request just waits (its ops are skipped in
-%% build_op_list).
+%% Decide whether this tick runs a media prefill: only media-pending
+%% requests are active (mtmd eval cannot co-batch with other sequences'
+%% ticks). While a request is decoding, media requests just wait (their
+%% ops are skipped in build_op_list); when several wait, the lowest
+%% sequence goes first and the others wait for it to finish.
 maybe_media_tick(#data{req_table = Tab} = Data) ->
     Active = [R || R <- maps:values(Tab), not R#req.finishing],
-    case Active of
-        [#req{media_state = pending} = Req] ->
+    case [R || #req{media_state = pending} = R <- Active] of
+        [_ | _] = Pending when length(Pending) =:= length(Active) ->
+            [Req | _] = lists:keysort(#req.seq_id, Pending),
             {media, Req, Data};
         _ ->
             no
@@ -3657,11 +3658,16 @@ apply_step_results([{{SeqId, {prefill, Slice}}, Result} | T], Data) ->
     %% Cold save fires only on the transition from cursor non-empty
     %% to cursor empty: at that point the seq's KV holds exactly the
     %% trimmed prefix that cold_save_split selected, and the
-    %% remainder rotates back into prefill_cursor.
+    %% remainder rotates back into prefill_cursor. Continued saves
+    %% count from what the cache already holds: the last boundary
+    %% saved, or the prefix a warm admission restored.
     Req2 =
         case NewCursor of
-            undefined -> maybe_fire_cold_save(Req1#req{last_save_at = 0}, Data);
-            _ -> Req1
+            undefined ->
+                Saved = max(Req1#req.last_save_at, Req1#req.cache_hit_prefix_len),
+                maybe_fire_cold_save(Req1#req{last_save_at = Saved}, Data);
+            _ ->
+                Req1
         end,
     Req3 = prefill_result(Result, Req2, Data),
     apply_step_results(T, put_req(Data, Req3));
@@ -4114,11 +4120,29 @@ release_or_pin_seq(
 ) ->
     %% Sticky: keep the seq's KV cells alive and update the session
     %% map. No call to release_seq/2.
-    Data#data{
-        session_seq = (Data#data.session_seq)#{
+    Data1 = drop_older_pin(SessionId, SeqId, Data),
+    Data1#data{
+        session_seq = (Data1#data.session_seq)#{
             SessionId => {SeqId, Tokens, erlang:monotonic_time()}
         }
     }.
+
+%% Two turns of one session admitted before either pinned run on two
+%% seqs. The one finishing last takes the pin; the other's seq returns
+%% to the pool, unless it is in flight again (it pins when it ends).
+drop_older_pin(SessionId, SeqId, Data) ->
+    case maps:find(SessionId, Data#data.session_seq) of
+        {ok, {Old, _, _}} when Old =/= SeqId ->
+            case maps:is_key(Old, Data#data.req_table) of
+                true ->
+                    Data;
+                false ->
+                    _ = release_seq(Old, Data),
+                    Data#data{idle_seq_ids = [Old | Data#data.idle_seq_ids]}
+            end;
+        _ ->
+            Data
+    end.
 
 finish_action(#req{mode = standard, caller = From} = Req, FinishReason, FinishKey, Stats, Data) ->
     Reply0 = backend_call(Data, detokenize, [Req#req.generated]),

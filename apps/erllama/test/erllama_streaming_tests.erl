@@ -164,6 +164,26 @@ collect_stream(Ref, TimeoutMs, Acc) ->
     end.
 
 %% =============================================================================
+%% Model loss
+%% =============================================================================
+
+%% A model killed mid-stream sends nothing itself (no terminate runs):
+%% the stream still ends, with an error naming the model's exit.
+stream_ends_when_its_model_is_killed_test_() ->
+    {timeout, 30, fun() ->
+        with_model(#{step_delay_ms => 50}, fun(Id) ->
+            {ok, Ref} = erllama:stream(Id, <<"keep going">>, #{response_tokens => 1000}),
+            receive
+                {erllama, Ref, {token, _}} -> ok
+            after 5000 -> erlang:error(no_first_token)
+            end,
+            {ok, Pid} = erllama:whereis(Id),
+            exit(Pid, kill),
+            ?assertMatch({error, {model_down, killed}}, collect_stream(Ref, 5000))
+        end)
+    end}.
+
+%% =============================================================================
 %% Happy path
 %% =============================================================================
 

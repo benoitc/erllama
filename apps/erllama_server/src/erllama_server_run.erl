@@ -188,6 +188,12 @@ handle_info({stream_started, _H, _}, St) ->
     {noreply, St#state{admitting = undefined, early = []}};
 handle_info({'EXIT', _, normal}, St) ->
     {noreply, St};
+handle_info(
+    {erllama, Ref, {error, {model_down, Reason}}}, #state{ref = Ref, status = running} = St
+) ->
+    %% erllama ends a stream whose model died; recorded like the model
+    %% monitor's own DOWN, whichever arrives first.
+    {noreply, model_down(Reason, St)};
 handle_info({erllama, Ref, Event}, #state{ref = Ref, status = running} = St) ->
     {noreply, stream_event(Event, St)};
 handle_info({erllama, Ref, Event}, #state{admitting = H, early = Early} = St) when is_pid(H) ->
@@ -197,10 +203,7 @@ handle_info({erllama, Ref, Event}, #state{admitting = H, early = Early} = St) wh
 handle_info({ack, Sub, Seq}, #state{events = Ev} = St) when is_integer(Seq) ->
     {noreply, St#state{events = erllama_server_events:ack(Sub, Seq, Ev)}};
 handle_info({'DOWN', Mon, process, _, Reason}, #state{model_mon = Mon, status = running} = St) ->
-    ok = erllama_server_failures:record(model_down, St#state.model, #{
-        run => St#state.id, reason => Reason
-    }),
-    {noreply, fail({model_down, Reason}, St#state{model_mon = undefined})};
+    {noreply, model_down(Reason, St)};
 handle_info({'DOWN', Mon, process, Pid, _}, #state{events = Ev} = St) ->
     case erllama_server_events:down(Mon, Pid, Ev) of
         {ok, Ev1} -> {noreply, St#state{events = Ev1}};
@@ -210,6 +213,16 @@ handle_info(expire, St) ->
     {stop, normal, St};
 handle_info(_Msg, St) ->
     {noreply, St}.
+
+model_down(Reason, St) ->
+    ok = erllama_server_failures:record(model_down, St#state.model, #{
+        run => St#state.id, reason => Reason
+    }),
+    case St#state.model_mon of
+        undefined -> ok;
+        Mon -> demonitor(Mon, [flush])
+    end,
+    fail({model_down, Reason}, St#state{model_mon = undefined}).
 
 %% -----------------------------------------------------------------------------
 

@@ -301,7 +301,10 @@ window. [Individual runs and Fleet outcomes](https://github.com/benoitc/erllama/
    `api` is 2 and match `groups[]` by `model`, `group_id` and `generation`.
    Check `world`, `n_seq_max`, group `state` and each `ranks[].rank` and
    `ranks[].state`. You can read an individual rank's local state at `/rank`.
-3. On `lost`, stop sending requests to that generation. Read `reason.code`
+3. On `lost`, stop sending requests to that generation. When a rank of a
+   ready group exits abnormally, the coordinator also kills the other rank
+   releases, so their `/rank` probes stop answering; restart them with the
+   next generation. Read `reason.code`
    and, when available, `reason.rank` and `reason.detail`. A fresh request
    gets `tp_rank_lost`; an already-open Responses stream can end with
    `response.failed` and the generic event code `server_error`. Use group

@@ -282,7 +282,11 @@ load_model(Path, Opts0) when is_map(Opts0) ->
         {error, _} = E -> E
     end.
 
--doc "Unload a model. Runs still using it end with an error event.".
+-doc """
+Unload a model. Runs still using it end with an error event. A loaded
+split model (one served by a rank group) is refused with
+`{error, {split_model, Id}}`: unloading it would lose the group.
+""".
 -spec unload(binary()) -> ok | {error, term()}.
 unload(Name) ->
     erllama_server_models:unload(Name).
@@ -304,14 +308,17 @@ copy(Src, Dst) ->
 
 -doc """
 Remove a model from the registry (unloading it first). A downloaded file
-no other entry uses is deleted; a registered local file is kept.
+no other entry uses is deleted; a registered local file is kept. A loaded
+split model is refused with `{error, {split_model, Id}}`.
 """.
 -spec remove(binary()) -> ok | {error, term()}.
 remove(Name) ->
     case erllama_server_registry:resolve(Name) of
         {ok, #{name := Id}} ->
-            _ = erllama_server_models:unload(Id),
-            erllama_server_registry:remove(Id);
+            case erllama_server_models:unload(Id) of
+                {error, {split_model, _}} = E -> E;
+                _ -> erllama_server_registry:remove(Id)
+            end;
         {error, _} = E ->
             E
     end.

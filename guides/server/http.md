@@ -218,7 +218,7 @@ text.
 | Endpoint | Notes |
 |---|---|
 | `POST /api/chat` | NDJSON stream by default, one object with `"stream": false`; `messages` with `images` (base64), `tool_calls`, and `tool` results (matched to the calls in order); `tools`, `format` (`"json"` or a schema), `options`, `think`, `keep_alive` |
-| `POST /api/generate` | as chat for one prompt (`system`, `images`); `raw: true` sends the prompt without the template; an empty prompt loads the model (`keep_alive: 0` unloads it) |
+| `POST /api/generate` | as chat for one prompt (`system`, `images`); `raw: true` sends the prompt without the template; an empty prompt loads the model (`keep_alive: 0` unloads it; a model split across a rank group answers 409 `split_model`) |
 | `POST /api/embed`, `POST /api/embeddings` | `input` (a string or strings), `prompt` (legacy) |
 | `GET /api/tags`, `POST /api/show`, `GET /api/ps` | the registry, one model's metadata and template, the loaded models |
 | `POST /api/pull` | a registry name (`llama3.2:1b`) or `hf.co/ORG/REPO[:QUANT]`; NDJSON status lines (`pulling manifest`, `pulling model` with `completed`/`total`, `success`) |

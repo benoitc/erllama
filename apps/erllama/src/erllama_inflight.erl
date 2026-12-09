@@ -243,7 +243,8 @@ init([]) ->
     Counter = counters:new(1, [atomics]),
     persistent_term:put(?COUNTER_KEY, Counter),
     %% monitors: model pid => monitor; receivers: request ref =>
-    %% receiver monitor; watched: receiver monitor => request ref.
+    %% {receiver monitor, receiver}; watched: receiver monitor =>
+    %% request ref.
     {ok, #{monitors => #{}, receivers => #{}, watched => #{}}}.
 
 handle_call(_, _, S) -> {reply, {error, unknown_call}, S}.
@@ -261,7 +262,7 @@ handle_cast({watch_receiver, Ref, Pid}, S = #{receivers := R, watched := W}) ->
     case ets:member(?TABLE, Ref) andalso not maps:is_key(Ref, R) of
         true ->
             Mon = monitor(process, Pid),
-            {noreply, S#{receivers := R#{Ref => Mon}, watched := W#{Mon => Ref}}};
+            {noreply, S#{receivers := R#{Ref => {Mon, Pid}}, watched := W#{Mon => Ref}}};
         false ->
             {noreply, S}
     end;
@@ -279,13 +280,17 @@ handle_info({'DOWN', MonRef, process, _Pid, _Reason}, S = #{watched := W}) when
     Ref = maps:get(MonRef, W),
     ok = erllama_model:cancel(Ref),
     {noreply, unwatch(Ref, S)};
-handle_info({'DOWN', _MonRef, process, Pid, _Reason}, S = #{monitors := M}) ->
+handle_info({'DOWN', _MonRef, process, Pid, Reason}, S = #{monitors := M}) ->
     %% Sweep all inflight entries owned by this dead model and
     %% decrement the queue-depth counter by the number of rows
     %% removed. The counter must stay in lockstep with the ETS
     %% table across this path or queue_depth/0 drifts up
     %% permanently every time a model crashes.
     Refs = [R || {R, P} <- ets:tab2list(?TABLE), P =:= Pid],
+    %% A model that ends a stream unregisters it first, so these got no
+    %% final event (a kill, a crash outside the model's own failure
+    %% paths): end them here.
+    _ = [notify_down(Ref, Reason, S) || Ref <- Refs],
     [ets:delete(?TABLE, R) || R <- Refs],
     case Refs of
         [] -> ok;
@@ -299,9 +304,15 @@ handle_info(_, S) ->
 
 terminate(_, _) -> ok.
 
+notify_down(Ref, Reason, #{receivers := R}) ->
+    case maps:find(Ref, R) of
+        {ok, {_Mon, Receiver}} -> Receiver ! {erllama, Ref, {error, {model_down, Reason}}};
+        error -> ok
+    end.
+
 unwatch(Ref, S = #{receivers := R, watched := W}) ->
     case maps:take(Ref, R) of
-        {Mon, R1} ->
+        {{Mon, _Receiver}, R1} ->
             demonitor(Mon, [flush]),
             S#{receivers := R1, watched := maps:remove(Mon, W)};
         error ->
