@@ -8,10 +8,11 @@ the code; it explains the terms used below.
 
 ## Set up the toolchain
 
-You need Erlang/OTP 28.3, rebar3 3.25 or later, CMake and a C/C++
-toolchain. The build uses `warnings_as_errors`, and a newer OTP (for
-example a package manager's OTP 29) can emit new warnings that break
-it: use OTP 28.3 (kerl or asdf).
+You need Erlang/OTP 28 or 29, rebar3 3.25 or later, CMake and a C/C++
+toolchain. CI builds and tests both OTP releases. The build uses
+`warnings_as_errors`, so a change must compile without warnings on
+both: for example, write `try ... catch ... end`, not `catch Expr`,
+which OTP 29 deprecates.
 
 ```bash
 git clone https://github.com/benoitc/erllama.git

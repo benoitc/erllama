@@ -99,7 +99,11 @@ one_host(Config) ->
                 ?assert(N < NLayer + 1, {Fit, NLayer})
         end
     after
-        catch peer:stop(P)
+        try
+            peer:stop(P)
+        catch
+            _:_ -> ok
+        end
     end.
 
 %% The same file split over the group and served from its own node:

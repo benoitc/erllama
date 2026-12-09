@@ -121,7 +121,12 @@ init(_Config) ->
 terminate(#tp{vocab = Vocab, worker = W}) ->
     %% Stopping rank 0 frees the model on every rank: the others stop
     %% at the gap or with their group.
-    _ = catch gen_server:stop(W, normal, 30000),
+    _ =
+        (try
+            gen_server:stop(W, normal, 30000)
+        catch
+            _:_ -> ok
+        end),
     _ = erllama_nif:free_model(Vocab),
     ok.
 

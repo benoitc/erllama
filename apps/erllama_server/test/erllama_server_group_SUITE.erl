@@ -104,7 +104,11 @@ with_peer(Name, Fun) ->
     try
         Fun(Peer, Node)
     after
-        catch peer:stop(Peer)
+        try
+            peer:stop(Peer)
+        catch
+            _:_ -> ok
+        end
     end.
 
 exercise(Dir, Path, N0, N1) ->

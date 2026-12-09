@@ -270,7 +270,14 @@ with_group(Config, Model, MOpts, COpts, Fun) ->
             })
         after
             erllama_tp_hosts:stop_ranks(Ranks),
-            [catch peer:stop(P) || P <- Peers]
+            [
+                try
+                    peer:stop(P)
+                catch
+                    _:_ -> ok
+                end
+             || P <- Peers
+            ]
         end
     end).
 

@@ -22,6 +22,10 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- erllama now builds and is tested on Erlang/OTP 29 as well as OTP 28.
+  Before, OTP 29's new compiler warning about the old `catch` form
+  stopped the build.
+
 - A tensor-parallel model's output buffer and the weights it keeps in
   system memory now use locked memory when the GPU allows it, as on a
   single GPU. Each machine can then be told to add up the output scores

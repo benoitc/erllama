@@ -171,7 +171,12 @@ test_server() ->
     {Pid, Port}.
 
 stop_server(Pid) ->
-    _ = catch livery:stop_service(Pid),
+    _ =
+        (try
+            livery:stop_service(Pid)
+        catch
+            _:_ -> ok
+        end),
     ok.
 
 echo(#{<<"text">> := T}) -> T;

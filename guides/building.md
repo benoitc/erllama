@@ -10,7 +10,7 @@ Subsequent builds reuse the cmake cache and finish in seconds.
 
 | | Required | Notes |
 |---|---|---|
-| Erlang/OTP | **28** | rebar.config declares `{minimum_otp_vsn, "28"}`. |
+| Erlang/OTP | **28** | rebar.config declares `{minimum_otp_vsn, "28"}`. OTP 29 is also tested. |
 | rebar3 | **3.25.0+** | Earlier 3.24.x is fine for compile but the CI pinned version is 3.25.0. |
 | C++17 toolchain | clang 14+ or gcc 11+ | Apple clang as shipped on macOS works. |
 | cmake | **3.20+** | llama.cpp's own minimum is 3.18; we set 3.20 for the FindErlang module. |

@@ -69,7 +69,14 @@ init_per_testcase(Case, Config) ->
     [{serving, S}, {coord, C}, {ranks, [P0, P1]}, {base, Base} | Config].
 
 end_per_testcase(_, Config) ->
-    [catch peer:stop(P) || P <- ?config(ranks, Config) ++ [?config(serving, Config)]],
+    [
+        try
+            peer:stop(P)
+        catch
+            _:_ -> ok
+        end
+     || P <- ?config(ranks, Config) ++ [?config(serving, Config)]
+    ],
     ok.
 
 rank_peer(Dir, C, Fail) ->

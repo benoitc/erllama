@@ -84,7 +84,11 @@ with_peer(Fun) ->
     try
         Fun(Peer)
     after
-        catch peer:stop(Peer)
+        try
+            peer:stop(Peer)
+        catch
+            _:_ -> ok
+        end
     end.
 
 %% Three ranks, four rounds: every rank gets every rank's record, in
