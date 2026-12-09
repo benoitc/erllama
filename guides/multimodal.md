@@ -87,7 +87,11 @@ evaluated. A prompt rendered by a chat template (for example the
 
 A marker-count mismatch fails the request with
 `{error, {media_failed, _}}`; the model recovers for the next
-request. Stats report `media => #{items, n_tokens, n_pos}`
+request. A prompt that ends on an image or audio item, with no text
+after it (and a projector that adds none), is refused with
+`{error, {media_failed, prompt_ends_with_media}}` before any decoding:
+put at least the assistant turn's opening text after the last marker.
+Stats report `media => #{items, n_tokens, n_pos}`
 (`n_pos` can differ from `n_tokens` on M-RoPE models such as
 Qwen2-VL).
 

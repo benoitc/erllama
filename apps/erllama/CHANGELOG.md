@@ -6,19 +6,29 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Upgrading
+
+- Every machine of a tensor-parallel group must run the same erllama
+  build: the commands the machines exchange changed in this release.
+- KV checkpoints saved by earlier versions are not reused: requests start
+  cold once after the upgrade.
+- An embedding is refused with `{error, busy}` while the model generates,
+  or while a pinned session holds its first sequence. Load a dedicated
+  embedding model (`embeddings => true`) to embed during generation.
+- Stopping any one machine of a loaded tensor-parallel group now ends the
+  whole group: the other machines are killed. Restart them all with the
+  next generation.
+
 ### Added
 
 - DeepSeek V4 Flash can use a matching standalone DSpark draft head for
-  greedy single-request decoding. Set `draft_model` at load time.
-  Prefix checkpoints include the per-sequence draft state.
+  greedy single-request decoding. Set `draft_model` at load time. Drafting
+  is then on by default; pass `speculative => false` to turn it off for a
+  request. Prefix checkpoints include the per-sequence draft state.
 
 - Tensor-parallel text streams can emit the first token at the end of prefill,
   including requests that use MTP. Enable this with `early_stream_token => true`
   when loading the model.
-
-- Each machine of a tensor-parallel model now records when every step of
-  its last 4,096 forwards began and ended, so a slow handover between
-  machines can be located.
 
 ### Changed
 
@@ -26,59 +36,41 @@ this project adheres to [Semantic Versioning](https://semver.org).
   Before, OTP 29's new compiler warning about the old `catch` form
   stopped the build.
 
+- Updated the bundled llama.cpp to v1.1.0. The cache key now also covers
+  the number of rollback snapshots (`n_rs_seq`), because saved state
+  depends on it.
+
+- On DGX Spark (GB10), mixture-of-experts models with Q4_K experts decode
+  several requests faster: three concurrent GLM-5.3-Flash requests with
+  one MTP guess reached 41.15 tokens/s in total on two DGX Sparks, up
+  from 39.07.
+
 - A tensor-parallel model's output buffer and the weights it keeps in
-  system memory now use locked memory when the GPU allows it, as on a
-  single GPU. Each machine can then be told to add up the output scores
-  across machines where llama.cpp wrote them, instead of copying them to
-  the GPU and back. This is off by default.
-
-- Updated llama.cpp to v1.1.0. Target decoding uses the extended batch API.
-  Checkpoints start cold after the upgrade. The cache key now includes the
-  recurrent rollback depth used to size saved replay inputs.
-
-- Three concurrent GLM-5.3-Flash Q4_K requests with one MTP guess reached
-  41.15 tokens/s in total on two DGX Sparks, up from 39.07. The CUDA
-  backend now uses MMQ from five rows for routed Q4_K experts on GB10.
+  system memory now use page-locked memory when the GPU allows it, as on
+  a single GPU.
 
 ### Fixed
-
-- A tensor-parallel group formed from each rank's application settings now
-  kills the other ranks' processes when one rank of a loaded group fails, as
-  a group watched by hand already did. Before, a rank waiting on its lost
-  peer inside a GPU collective kept its process and its GPU memory until
-  someone killed it. A rank that stops normally, as on unload, still stops
-  the others without killing them.
-
-- Concurrent requests share one decode tick. New admissions no longer queue
-  redundant steps ahead of cancels and status calls.
-
-- A tensor-parallel model now recovers on every machine after a failed step.
-  Before, only the serving machine reset its context, the others ignored
-  every later command, and the next request hung until the call timeout. A
-  context overflow or a refused rollback no longer stops the other machines.
-  Every machine of a group must run the same erllama build.
 
 - Two mistakes in low-level calls no longer crash the whole Erlang VM.
   Sampling a sequence whose last output was replaced by another call now
   returns an error. A sequence id at or above the context's `n_seq_max`
   is now refused as a bad argument; before, only negative ids were.
 
-- An embedding no longer depends on what was embedded before. Every
-  embedding call used to leave its tokens in the context, so the next one
-  was computed after them. An embedding requested while the model is
-  generating now returns `{error, busy}` instead of disturbing the
-  requests in flight.
-
-- A sequence whose last output another call replaced now always answers
-  `{error, stale_logits}` when sampled, after embeddings, failed decodes
-  and the single-sequence `prefill/2` and `decode_one/1` too. Before,
-  some of these sampled another sequence's output.
+- An MTP draft model whose hidden size differs from the served model's no
+  longer crashes the whole Erlang VM on the first MTP request. Requests
+  now decode without drafting.
 
 - A checkpoint saved during speculative decoding now covers exactly the
   tokens of its cache key. A save could fire in the middle of a round,
   keyed on part of the round's tokens while holding the whole round's
   state, so a later request reusing it as a prefix could read past it.
   Saves now wait for the end of the round.
+
+- A speculative request stopped by a stop string in the middle of a
+  round no longer saves or keeps state it could not trim back. When a
+  model's memory refused that trim, the finish checkpoint and the
+  session kept tokens past the end of the reply. The request now skips
+  both.
 
 - A long prompt no longer triggers a full checkpoint right after the
   first generated tokens. When prefill ended, the count of tokens already
@@ -87,9 +79,27 @@ this project adheres to [Semantic Versioning](https://semver.org).
   before its second token. The count now starts from what the cache
   already holds.
 
+- An embedding no longer depends on what was embedded before. Every
+  embedding call used to leave its tokens in the context, so the next one
+  was computed after them, and an embedding during generation disturbed
+  the requests in flight. See Upgrading for the busy rule.
+
+- A sequence whose last output another call replaced now always answers
+  `{error, stale_logits}` when sampled, after embeddings, failed decodes
+  and the single-sequence `prefill/2` and `decode_one/1` too. Before,
+  some of these sampled another sequence's output.
+
+- Concurrent requests share one decode tick. New admissions no longer queue
+  redundant steps ahead of cancels and status calls.
+
 - Two requests with images or audio waiting at the same time no longer
   stall the model. Each waited for the other to finish, so neither
   started and the model kept spinning. They now run one after the other.
+
+- A prompt that ends on an image or audio, with a projector that adds no
+  text after it, is now refused with
+  `{media_failed, prompt_ends_with_media}` before any decoding. Before,
+  the request had no output to sample.
 
 - Two first turns of the same new session running at once no longer lose
   a sequence. The session kept only the last one, and the other stayed
@@ -101,28 +111,24 @@ this project adheres to [Semantic Versioning](https://semver.org).
   forever, because only clean stops and the model's own failure paths
   told streams they were over.
 
+- A tensor-parallel model now recovers on every machine after a failed step.
+  Before, only the serving machine reset its context, the others ignored
+  every later command, and the next request hung until the call timeout. A
+  context overflow or a refused rollback no longer stops the other machines.
+
+- A tensor-parallel group formed from each machine's application settings
+  now kills the other machines when one machine of a loaded group stops or
+  fails, as a group watched by hand already did. Before, a machine waiting
+  on its lost peer inside a GPU collective kept running and held its GPU
+  memory until someone killed it. Unloading the model still stops the
+  machines without killing them.
+
 - MTP drafting no longer stops after earlier requests fill the draft
   head's memory. A finished request's tokens stayed in the draft head, so
   later requests ran out of room there and got no guesses, which also
   stopped guessing for every request decoded alongside them. They are now
   removed with the request, and a request the draft head cannot keep up
   with is reset instead of blocking the others.
-
-- An MTP draft model whose hidden size differs from the served model's no
-  longer aborts the whole Erlang VM on the first MTP request. Creating
-  the drafter now returns `{error, incompatible_draft_model}` and the
-  request decodes without drafting.
-
-- A speculative request stopped by a stop string in the middle of a
-  round no longer saves or keeps state it could not trim back. When a
-  model's memory refused that trim, the finish checkpoint and the
-  session kept tokens past the end of the reply. The request now skips
-  both.
-
-- A prompt that ends on an image or audio, with a projector that adds no
-  text after it, is now refused with
-  `{media_failed, prompt_ends_with_media}` before any decoding. Before,
-  the request had no output to sample.
 
 ## [0.14.0] - 2026-11-28
 

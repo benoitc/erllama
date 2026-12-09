@@ -59,6 +59,7 @@ The config is validated before the model process starts:
   tier_srv          => my_disk,
   tier              => disk,
   policy            => #{ ... },
+  early_stream_token => false,
   thinking_markers  => #{start => <<"<think>">>, 'end' => <<"</think>">>}
 }
 ```
@@ -185,7 +186,7 @@ Pass-through to `llama_context_default_params()`.
 | `type_k` | `f16` | KV cache element type for keys. One of `f16`, `f32`, `bf16`, `q4_0`, `q5_0`, `q5_1`, `q8_0`. Quantised KV trades a bit of quality for roughly 2x cache footprint reduction. |
 | `type_v` | `f16` | KV cache element type for values. Same atom set as `type_k`. |
 | `kv_unified` | false | Share one KV buffer across sequences. erllama sets it for `n_seq_max > 1` so every sequence can use the full context. |
-| `embeddings` | false | Enable embedding output; required for `embed/2` and `embed_batch/2`. |
+| `embeddings` | false | Open the context in embeddings mode, for a dedicated embedding model. A generation model can still call `embed/2` and `embed_batch/2` while idle; see [embeddings](embeddings.md). |
 | `offload_kqv` | true | Keep the KV cache on the GPU when layers are offloaded. |
 | `decode_budget_ms` | 30000 | Bound on one `llama_decode` call; a stalled decode fails the request with `decode_timeout` instead of hanging the model. |
 
@@ -291,6 +292,14 @@ enabled` on the request, the text between them arrives as
 `{thinking, Bin}` stream events instead of `{token, Bin}`. A llama
 model with markers set does not run speculative decoding.
 
+### `early_stream_token`
+
+`true` samples the first token as soon as the last prompt slice is
+ready, on the local llama.cpp and tensor-parallel backends, for
+ordinary and MTP text streams. The next tick commits it to KV. The
+default is `false`. See [streaming](generation.md#streaming) for what
+a cancel between those ticks reports.
+
 ### `chat_template`
 
 Jinja source (binary) used by `chat/3` and `chat_apply/3` instead of the
@@ -316,7 +325,9 @@ modalities under `mmproj`. See [multimodal](multimodal.md).
 ### `draft_model` and `draft_model_opts`
 
 A GGUF path to a multi-token-prediction (MTP) head, for
-`speculative => #{type => mtp}` requests (experimental). The llama
+`speculative => #{type => mtp}` requests (experimental), or to a
+DSpark draft model, which drafts for eligible requests by default (see
+[configuration](configuration.md#speculation)). The llama
 backend loads it with every layer on the GPU (`n_gpu_layers => -1`
 unless `draft_model_opts` says otherwise; `load_mtp => true` is always
 set). If the head fails to load, the whole load fails.

@@ -114,6 +114,9 @@ on `b.cluster.example` (10.20.0.12). Both names must resolve on both hosts.
    On a follower host with a single GPU, set `gpu => 0`. Keep HTTP on
    loopback. Start each role on its assigned host using the foreground
    command below. Supervise this process and stop it with SIGTERM.
+   Stopping any rank release, even with SIGTERM, ends the whole group
+   once it is ready: the coordinator kills the other rank releases
+   (`kill -9`). Restart all the releases with the next `generation`.
    The relx `daemon`, `ping` and `stop` helpers can pass the cookie on a
    process command line. Foreground startup with a full node name reads
    the cookie from the account's file. Omit `-setcookie` and leave

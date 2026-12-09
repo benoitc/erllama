@@ -390,7 +390,8 @@ as `{erllama, Ref, Event}`.
 - `{thinking_end, Sig}`: close of a thinking block with its signature
 - `{done, Stats}`: completion; after `cancel/1` `Stats` carries
   `finish_reason => cancelled`
-- `{error, Reason}`: failure; no `done` follows
+- `{error, Reason}`: failure; no `done` follows. When the model
+  process dies, the stream ends with `{error, {model_down, Reason}}`.
 """.
 -type stream_event() ::
     {token, binary()}
@@ -444,6 +445,10 @@ Config map for `load_model/1,2`.
 - `mmproj_path`, `mmproj_opts`: multimodal projector GGUF for
   vision / audio input (see the multimodal guide).
 - `policy`: cache policy overrides (`min_tokens`, `cold_min_tokens`, ...).
+- `draft_model`, `draft_model_opts`: path to an MTP or DSpark draft
+  GGUF for speculative decoding, and the `model_opts` it loads with
+  (all layers on the GPU unless you say otherwise). See the
+  configuration guide.
 - `early_stream_token`: opt in to sampling the first token at the end of
   text prefill for local llama.cpp and tensor-parallel text streams,
   including MTP streams.
@@ -468,6 +473,8 @@ Config map for `load_model/1,2`.
     tier => ram | ram_file | disk,
     tier_srv => atom(),
     policy => map(),
+    draft_model => file:name_all(),
+    draft_model_opts => map(),
     early_stream_token => boolean(),
     thinking_markers => #{start := binary(), 'end' := binary()},
     chat_template => binary(),
@@ -535,7 +542,14 @@ Options for `complete/3`, `stream/3` and `continue/3`.
   byte-identical to non-speculative decoding (including seeded
   sampling). Pauses while other requests run concurrently; silently
   disabled on recurrent/hybrid models, with `thinking`, or with
-  `logprobs`. Stats gain `speculative => #{drafted, accepted, rounds}`.
+  `logprobs`. `#{type => mtp, n_max => 1..16}` (default 2) drafts with
+  the model's MTP `draft_model` (experimental). `#{type => dspark,
+  n_max => 1 | 2}` (default 2) drafts with a DSpark `draft_model`; it
+  is the default when one is loaded. MTP and DSpark draft for greedy
+  requests only, and their batched check can flip a near-tied token
+  compared with one-token decoding. `false` turns speculation off,
+  DSpark included. Stats gain `speculative => #{drafted, accepted,
+  rounds}`.
 """.
 -type request_opts() :: #{
     response_tokens => pos_integer(),
@@ -616,6 +630,8 @@ Every `{error, Reason}` the API returns.
 - `{missing_config, Key}`, `{invalid_config, Key, Value}`,
   `{missing_option, Key}`, `{unknown_option, Key}`,
   `{invalid_option, Key, Value}`: validation.
+- `{model_down, Reason}`: the model process died while a stream was
+  in flight; the stream's last event.
 
 Backends may add their own atoms; they are documented on the backend.
 """.
@@ -655,6 +671,7 @@ Backends may add their own atoms; they are documented on the backend.
     | {missing_option, atom()}
     | {unknown_option, atom() | {atom(), atom()}}
     | {invalid_option, atom(), term()}
+    | {model_down, term()}
     | term().
 
 %% =============================================================================
@@ -1263,8 +1280,12 @@ chat_parse(Params, Input, IsPartial) when is_binary(Input), is_boolean(IsPartial
 %% =============================================================================
 
 -doc """
-Embedding vector for a text or a token list. The model must be loaded
-with `context_opts => #{embeddings => true}`.
+Embedding vector for a text or a token list. A generation model can
+embed while it is idle: embeddings are turned on for the call and the
+context's own setting comes back afterwards. Returns `{error, busy}`
+while the model has requests in flight or a pinned session holds
+sequence 0. To embed while you generate, load a dedicated embedding
+model with `context_opts => #{embeddings => true}`.
 """.
 -spec embed(model(), binary() | [token_id()]) -> {ok, [float()]} | {error, error_reason()}.
 embed(Model, Input) when is_binary(Input); is_list(Input) ->
@@ -1281,7 +1302,8 @@ do_embed(#{model := Model, args := #{input := Tokens}}) when is_list(Tokens) ->
 
 -doc """
 Embedding vectors for several inputs (texts or token lists) in one
-round-trip to the model process. Stops at the first error.
+round-trip to the model process. Stops at the first error. Returns
+`{error, busy}` under the same conditions as `embed/2`.
 """.
 -spec embed_batch(model(), [binary() | [token_id()]]) ->
     {ok, [[float()]]} | {error, error_reason()}.

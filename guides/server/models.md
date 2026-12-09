@@ -68,9 +68,11 @@ exits, active runs fail with `{tp_rank_lost, Reason}` and the registry shows
 entry with that generation. The server refuses to unload or remove a loaded
 grouped model, with `{error, {split_model, Id}}` (HTTP 409, code
 `split_model`), because stopping it stops rank 0 and loses the group. To free
-it, stop the rank releases. `erllama:unload/1` on the serving node still
-unloads it and stops rank 0. The registry file contains only the group
-declaration.
+it, stop the rank releases: stopping any one of them, even with SIGTERM, ends
+the whole group, and the coordinator kills the others (`kill -9`). Restart
+all the releases with the next generation. `erllama:unload/1` on the serving
+node still unloads it and stops the ranks without killing them. The registry
+file contains only the group declaration.
 
 ## Register a file you already have
 
@@ -108,7 +110,8 @@ $R/bin/erllama rm tiny:chat
 
 A name without a tag means `:latest`. `default` sets the model used
 when a request names none. `rm` unloads the model and forgets it; a
-downloaded file that no other name uses is deleted.
+downloaded file that no other name uses is deleted. A loaded split
+model is refused with `split_model` (see above).
 
 ## Choose how long a model stays loaded
 
@@ -124,10 +127,12 @@ downloaded file that no other name uses is deleted.
   ends, it stays for its keep-alive, then unloads.
 - The keep-alive comes from the request (`keep_alive`), else the
   model's registry entry, else `keep_alive_ms`. `0` unloads as soon as
-  the request ends; `infinity` keeps the model loaded.
+  the request ends; `infinity` keeps the model loaded. A split model
+  ignores keep-alives and stays loaded.
 - `erllama load NAME` loads a model now and starts its keep-alive.
   `erllama unload NAME` unloads it at once. Runs still using it then
-  end with an error.
+  end with an error. A loaded split model is refused with
+  `split_model` (HTTP 409 on the HTTP API).
 - The context size is the model entry's `n_ctx`, else `default_n_ctx`
   capped at the context length the model was trained for.
 
@@ -181,7 +186,8 @@ group. [Behaviour and cache semantics](../generation.md#streaming)
 
 The release turns on erllama's scheduler: when memory runs short it
 evicts KV cache rows first, then asks the server to unload the least
-recently used model that no request holds. Configure it under
+recently used model that no request holds. It never unloads a split
+model. Configure it under
 `erllama` in `config/sys.config` (see the
 [configuration guide](https://hexdocs.pm/erllama/configuration.html)); `model_evictor` must stay
 `erllama_server_models`.

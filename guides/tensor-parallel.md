@@ -138,7 +138,11 @@ You see `forming` during bootstrap and loading, then `ready` once the local
 load succeeds. A failed rank or coordinator leaves a surviving rank at
 `lost` with a `reason`. Once every rank is `ready`, a rank that exits
 abnormally makes the coordinator kill the other rank nodes, since a rank
-waiting on its lost peer in a collective never returns. An identity mismatch gives
+waiting on its lost peer in a collective never returns. Stopping the
+`erllama` application or the node of one rank, even gracefully, counts:
+its rank exits with `shutdown`, so the other rank nodes are killed. An
+unload of the serving model is a normal exit and stops the ranks
+instead. An identity mismatch gives
 `{incompatible_ranks, RankNumbers}` before native bootstrap. Stop the rank
 applications, start a fresh coordinator, and increase the generation on
 all nodes to form the group again. With no configured rank, the local

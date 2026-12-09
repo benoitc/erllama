@@ -89,6 +89,7 @@ a free sequence, not failing; see `n_seq_max` in
 | `{error, {invalid_option, K, V}}`, `{error, {unknown_option, K}}` | The option map failed validation; nothing ran. | Fix the key ([configuration](configuration.md)). |
 | `{error, {unsupported_with_media, K}}`, `{error, no_mmproj}` | A media request with an option it cannot take, or a model without a projector. | See [multimodal](multimodal.md). |
 | `{error, not_loaded}` | The model id is not loaded (or its process stopped). | Load it again ([loading](loading.md)). |
+| `{error, {model_down, Reason}}` | The last event of a stream whose model process died. | Read `Reason` and the native logs, then load the model again. |
 
 ### `decode_timeout` and recovery
 
@@ -110,7 +111,7 @@ level is read once at application start, so set it in `sys.config`:
 {erllama, [{native_log_level, info}]}   %% none | error | warning | info | debug
 ```
 
-See [observability](observability.md#native-llama-cpp-logs) for a
+See [observability](observability.md#native-llamacpp-logs) for a
 `logger` handler that keeps only those lines.
 
 ## On the server

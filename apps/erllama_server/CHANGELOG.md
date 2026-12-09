@@ -6,6 +6,17 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Upgrading
+
+- Stopping any one rank release of a loaded split model, including with
+  SIGTERM, now ends the whole group: the serving node kills the other rank
+  releases. Restart them all with the next generation.
+- Unloading or removing a loaded split model, or a `keep_alive` of 0 for
+  it, is now refused with HTTP 409 `split_model`.
+- An embedding request for a model that is generating answers 503. Load a
+  separate embedding model to embed while generating.
+- Built on erllama 0.15.0. Read its upgrading notes too.
+
 ### Added
 
 - A split serving group can load a companion MTP head on rank 0 via
@@ -13,10 +24,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
+- erllama_server builds and is tested on Erlang/OTP 29 as well as OTP 28.
+
 - An embedding request for a model that is generating now answers 503 and
   can be retried when the model is idle. Before, it was computed in the middle
-  of the running requests and disturbed them. Load a separate embedding model
-  to embed while generating.
+  of the running requests and disturbed them.
 
 ### Fixed
 
@@ -26,10 +38,11 @@ this project adheres to [Semantic Versioning](https://semver.org).
   the group for good: every request failed until all its releases were
   restarted with a new generation.
 
-- When a rank of a ready split model fails, the serving node now kills the
-  other rank releases. Before, a rank stuck waiting on its lost peer kept
-  running and held its GPU until stopped by hand. Supervise the rank
-  releases and restart them with the next generation.
+- When a rank of a ready split model fails or its release is stopped, the
+  serving node now kills the other rank releases. Before, a rank stuck
+  waiting on its lost peer kept running and held its GPU until stopped by
+  hand. Supervise the rank releases and restart them with the next
+  generation.
 
 ## [0.2.0] - 2026-11-28
 

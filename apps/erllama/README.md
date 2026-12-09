@@ -70,7 +70,8 @@ see [Caching](../../guides/caching.md).
 
 ## Install
 
-erllama targets Erlang/OTP **28** and rebar3 **3.25+**.
+erllama targets Erlang/OTP **28** or **29** (CI builds and tests both)
+and rebar3 **3.25+**.
 
 Add it to `rebar.config`:
 
@@ -296,7 +297,7 @@ sessions on top of this library, see the server app in
 
 ## Requirements
 
-- Erlang/OTP **28**
+- Erlang/OTP **28** or **29**
 - rebar3 **3.25+**
 - C++17 toolchain
 - `cmake` >= 3.20

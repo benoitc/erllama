@@ -653,10 +653,10 @@ ERL_NIF_TERM nif_decode_one(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
  * Decodes a token list with the embeddings flag flipped on, then
  * reads the per-sequence pooled vector via llama_get_embeddings_seq.
  * Falls back to llama_get_embeddings (last-token) for models whose
- * pooling_type is NONE. The context must have been opened with
- * embeddings = true at new_context/2 time, otherwise the underlying
- * llama_process allocates causal-LM logits buffers and the
- * embeddings reads return NULL.
+ * pooling_type is NONE. Any context can embed: the flag is turned on
+ * for the call and embed_done restores the context's own setting.
+ * Sequence 0 must be empty (no generation, no pinned session), or the
+ * call returns busy.
  */
 /* After an embedding decode: its cells leave sequence 0, the context's
  * own embeddings setting comes back, and no sequence can sample until

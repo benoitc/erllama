@@ -118,7 +118,7 @@ authenticated listener.
 | `speculative` (extension) | With a configured DSpark head, omit this field to draft eligible greedy requests. Use `false` for ordinary decoding or `{"type":"dspark","n_max":1}` for one guess. |
 | `reasoning_effort` | `none` turns thinking off; any other value turns it on |
 | `n` | only `1` |
-| `keep_alive` (extension) | seconds, or `"30s"`, `"5m"`, `"1h"`; negative keeps the model loaded |
+| `keep_alive` (extension) | seconds, or `"30s"`, `"5m"`, `"1h"`; negative keeps the model loaded; ignored for a model split across a rank group |
 | `user`, `metadata`, `store` | accepted and not used |
 | anything else (`logit_bias`, `audio`, `modalities`, ...) | refused with `400`, naming the field |
 
@@ -222,7 +222,7 @@ text.
 | `POST /api/embed`, `POST /api/embeddings` | `input` (a string or strings), `prompt` (legacy) |
 | `GET /api/tags`, `POST /api/show`, `GET /api/ps` | the registry, one model's metadata and template, the loaded models |
 | `POST /api/pull` | a registry name (`llama3.2:1b`) or `hf.co/ORG/REPO[:QUANT]`; NDJSON status lines (`pulling manifest`, `pulling model` with `completed`/`total`, `success`) |
-| `DELETE /api/delete`, `POST /api/copy`, `GET /api/version`, `GET /` | as Ollama |
+| `DELETE /api/delete`, `POST /api/copy`, `GET /api/version`, `GET /` | as Ollama; deleting a loaded model split across a rank group answers 409 `split_model` |
 | `POST /api/create`, `POST /api/push` | `501`: models come from pulls or GGUF files |
 
 `options` accepts `num_predict`, `temperature`, `top_p`, `top_k`,
@@ -242,8 +242,12 @@ you the kind:
 - `400`: an invalid or unsupported field, with `param` naming it;
 - `401`: no valid key;
 - `404`: an unknown model;
+- `409`: `split_model`, an Ollama delete or `keep_alive: 0` unload of
+  a loaded model split across a rank group, which stays loaded;
 - `413`: the body is too large;
 - `429`: the server is at capacity;
+- `503`: an embedding asked of a model that is generating; retry when
+  it is idle, or serve embeddings from a dedicated embedding model;
 - `503`: a new inference request cannot use its rank group. Read
   `error.code` (OpenAI and Anthropic) or `code` (Ollama).
   `tp_rank_lost` means the generation lost a rank. Start a new generation.
