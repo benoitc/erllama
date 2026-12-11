@@ -100,8 +100,8 @@ def await_rank(port, state):
 def check_rejected_peer(launcher, folder, env, stack, ports, log_name, tls_log):
     proc = launch(launcher, folder, env, log_name, stack)
     await_status(proc, ports["rank1"], "/health", 200)
-    lost = await_rank(ports["rank1"], "lost")
-    assert lost["reason"]["code"] == "coordinator_lost", lost
+    await_rank(ports["rank1"], "lost")
+    check_rank(ports["rank1"], 1, "lost", "join_timeout")
     check_group(ports["serve"], "forming")
     stop(proc)
     logs = tls_log.read_text(errors="replace").lower()
@@ -156,6 +156,11 @@ def check_refused(port, expected):
     assert code == 503 and body["code"] == expected, (code, body)
 
 
+def rank_config(rank, server):
+    return (f'[{{erllama,[{{tp_rank,#{{{rank}}}}},{{tp_rank_driver,erllama_server_cpu_rank}}]}},'
+            f'{{erllama_server,[{{role,rank}},{server}]}}].\n')
+
+
 def run(root, model, tmp, stack, mismatch, tls):
     test = root / "_build/test"
     launcher = test / "rel/erllama_server/bin/erllama_server"
@@ -189,29 +194,32 @@ def run(root, model, tmp, stack, mismatch, tls):
             group = (f'group_id=><<"smoke">>,generation=>1,world=>2,coordinator=>tp_release,'
                      f'followers=>[\'{nodes["rank1"]}\']')
             entry = f'#{{name=><<"tiny">>,path=>{path},group=>#{{{group}}}}}'
-            cfg = f'[{{erllama_server,[{server},{{models,[{entry}]}}]}}].'
+            cfg = f'[{{erllama_server,[{server},{{models,[{entry}]}}]}}].\n'
         else:
             ctx = 1024 if mismatch and role == "rank1" else 512
             rank = (f'group_id=><<"smoke">>,generation=>1,world=>2,rank=>{index-1},'
                     f'coordinator=>{{tp_release,\'{nodes["serve"]}\'}},model_path=>{path},'
                     'model_opts=>#{devices=>none,n_gpu_layers=>0},'
                     f'context_opts=>#{{n_ctx=>{ctx},n_seq_max=>2,n_batch=>128,n_ubatch=>128,offload_kqv=>false}}')
-            cfg = (f'[{{erllama,[{{tp_rank,#{{{rank}}}}},{{tp_rank_driver,erllama_server_cpu_rank}}]}},'
-                   f'{{erllama_server,[{{role,rank}},{server}]}}].')
+            cfg = rank_config(rank, server)
             vm += f'-pa "{drivers}"\n'
-        (folder / "sys.config").write_text(cfg + "\n")
+        (folder / "sys.config").write_text(cfg)
         (folder / "vm.args").write_text(vm)
         env = dict(os.environ, RELX_CONFIG_PATH=str(folder / "sys.config"),
                    VMARGS_PATH=str(folder / "vm.args"), ERL_CRASH_DUMP=str(folder / "crash.dump"))
         env.pop("ERLLAMA_HTTP_PORT", None)
         if tls and role == "rank1":
+            # OTP reports failed TLS handshakes as nodedown. Ranks retry until their join deadline.
+            rejected_config = folder / "rejected.config"
+            rejected_config.write_text(rank_config(rank + ",timeout=>5000", server))
+            rejected_env = dict(env, RELX_CONFIG_PATH=str(rejected_config))
             (folder / "node.pem").rename(folder / "trusted.pem")
             node_certificate(folder, "untrusted", "node.pem")
-            check_rejected_peer(launcher, folder, env, stack, ports, "bad-client.log", tmp / "serve/boot.log")
+            check_rejected_peer(launcher, folder, rejected_env, stack, ports, "bad-client.log", tmp / "serve/boot.log")
             (folder / "trusted.pem").replace(folder / "node.pem")
             print("Serving node rejected rank 1's untrusted certificate. Group stayed forming.")
             shutil.copyfile(tmp / "untrusted.pem", folder / "ca.pem")
-            check_rejected_peer(launcher, folder, env, stack, ports, "bad-server.log", folder / "bad-server.log")
+            check_rejected_peer(launcher, folder, rejected_env, stack, ports, "bad-server.log", folder / "bad-server.log")
             shutil.copyfile(tmp / "cluster.pem", folder / "ca.pem")
             print("Rank 1 rejected the untrusted serving certificate. Group stayed forming.")
         proc = launch(launcher, folder, env, "boot.log", stack)
