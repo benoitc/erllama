@@ -108,13 +108,13 @@ Two things the split backend does not do across processes:
   events order the two around every reduction.
 - **The output head.** `output.weight` is split along the vocabulary,
   so each rank computes part of the logits (the other parts read as
-  zeros). `erllama_nif:tp_decode/2` sums them over the ranks in chunks
+  zeros). [`erllama_nif:tp_decode/2`][nif-src] sums them over the ranks in chunks
   below the FP32 threshold, so the sum is exact and every rank holds
   the full logits; rank 0 samples. The placeholders report the local
   GPU's host buffer type, so llama.cpp gives a split context the same
   output buffer as a single GPU, page-locked when it can (and keeps its
   CPU-resident weights in that memory too). With `{logits, in_place}`
-  in `erllama_tp_rank:seq_op/2` (opt-in, per rank; the ranks need not
+  in [`erllama_tp_rank:seq_op/2`][tp-rank-src] (opt-in, per rank; the ranks need not
   agree) a decode whose logits the CUDA runtime reports as page-locked
   is summed where llama.cpp copied it, with no copy to the device and
   back; any other decode is staged as before.
@@ -131,8 +131,8 @@ and a single-GPU reference copy (`ref_load/3`, `ref_decode/2`); these
 are hidden from the docs.
 
 To see where a round's time goes across the ranks, read each rank's
-`{timings, Clear}` through `erllama_tp_rank:seq_op/2`
-(`erllama_nif:tp_timings/2`). Every rank keeps its last 4096 forwards,
+`{timings, Clear}` through [`erllama_tp_rank:seq_op/2`][tp-rank-src]
+([`erllama_nif:tp_timings/2`][nif-src]). Every rank keeps its last 4096 forwards,
 numbered alike on every rank, with monotonic clock readings for: the
 batch sent (rank 0) or reached by the follower's NIF, the decode start,
 the first in-graph reduction issued, the decode end, and the logits
@@ -166,7 +166,7 @@ steps are in the [guide](../guides/tensor-parallel.md).
   (`kv_seq_rm`, `kv_seq_cp`) too, numbered from 1. The forwarder tags
   each with the group's generation (`{erllama_tp, Gen, Seq, Cmd}`) and
   sends it to the other ranks, which apply it with
-  `erllama_nif:tp_follow/2`. The ranks meet in the decode's first
+  [`erllama_nif:tp_follow/2`][nif-src]. The ranks meet in the decode's first
   collective, and after it every rank sums the output logits, so rank 0
   samples from the full logits.
 - **Before serving**, every rank describes its model (file size, hash
@@ -212,7 +212,7 @@ indexer whole on every rank. Two things differ from a dense model:
   verify one known token and two drafted ones in one batch and take back
   the rejected ones.
 - **Every rank opens the same context.** Rank 0 derives context options
-  from the model's family (`erllama_model_llama:family_context_opts/2`);
+  from the model's family ([`erllama_model_llama:family_context_opts/2`][model-llama-src]);
   the other ranks apply the same function.
 
 ## Drafting with the MTP head
@@ -225,7 +225,7 @@ checks the drafts on the split model:
 2. the head drafts up to `n_max` tokens after K (default 2, at most
    16);
 3. every rank decodes K and the drafts in one batch with every row
-   out (`erllama_nif:mtp_step/5`, `apps/erllama/c_src/erllama_nif_mtp.c`);
+   out ([`erllama_nif:mtp_step/5`][nif-src], `apps/erllama/c_src/erllama_nif_mtp.c`);
 4. rank 0 keeps the guesses the model agrees with (argmax) and the
    rejected rows are taken back on every rank, with the
    recurrent-state snapshots, and from the head's own context.
@@ -243,7 +243,7 @@ produces 2.1 to 2.4 tokens.
 are active, every one of them ready to decode and none asking for
 `logprobs`, `erllama_model` runs one batched round
 (`maybe_mtp_batch_tick/1`): `erllama_model_tp:mtp_step_batch/4`
-forwards it to rank 0, which runs `erllama_nif:mtp_step_batch/4` on the
+forwards it to rank 0, which runs [`erllama_nif:mtp_step_batch/4`][nif-src] on the
 split context, so every request's next token and drafts are one batch
 on every rank. A round's draft length is also capped by the batch
 budget shared between the requests. A request that cannot draft joins
@@ -263,8 +263,8 @@ part of one.
 
 - **Same token on every rank.** To save, rank 0 puts a `kv_pack`
   command in the stream the other ranks follow, after every batch it
-  decoded (`erllama_nif:tp_send/2`), then packs its own share
-  (`erllama_nif:tp_kv_pack/2`). Each other rank packs its share when it
+  decoded ([`erllama_nif:tp_send/2`][nif-src]), then packs its own share
+  ([`erllama_nif:tp_kv_pack/2`][nif-src]). Each other rank packs its share when it
   reaches the command, so after the same batches, and sends it to rank
   0. A restore goes the same way with `kv_unpack`.
 - **One entry, all or nothing.** Rank 0 frames the shares into one
@@ -343,7 +343,7 @@ NCCL_NET=Socket NCCL_SOCKET_IFNAME==enp1s0f0np0 \
 | rank 0 silent past `tp_call_timeout` (default 120 s) | the same, and rank 0 is killed |
 
 Watching the group is the coordinator's job. When a rank exits
-abnormally, it kills the other rank nodes with `erllama_tp_rank:kill/1`,
+abnormally, it kills the other rank nodes with [`erllama_tp_rank:kill/1`][tp-rank-src],
 because a rank left in a collective with a lost peer never returns. A
 coordinator started without a group key watches the ranks passed to
 `erllama_tp_coordinator:watch/2`. A named coordinator, the one the
@@ -366,7 +366,7 @@ before serving again. Wire command numbers continue across context resets.
 
 - `apps/erllama/test/erllama_tp_bootstrap_SUITE.erl` runs everywhere: the bridge,
   the agent and the coordinator through
-  `erllama_tp:bootstrap_selftest/5`, which makes the same callback
+  [`erllama_tp:bootstrap_selftest/5`][tp-src], which makes the same callback
   rounds as a communicator's init without a GPU. Ranks in rank order,
   a missing rank, a silent coordinator, a rank lost between rounds, a
   duplicate rank, and `not_supported` without a communicator.
@@ -457,3 +457,8 @@ every bump.
   `Rank < World`), but only two hosts are verified, and four-host
   testing is open.
 - Metal.
+
+[model-llama-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_model_llama.erl
+[nif-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_nif.erl
+[tp-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_tp.erl
+[tp-rank-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_tp_rank.erl

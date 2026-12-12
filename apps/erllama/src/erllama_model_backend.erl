@@ -303,8 +303,8 @@ the model any more.
 %% `{error, chat_not_supported}`.
 -callback get_model_ref(state()) -> term().
 
-%% A backend that loads a standalone Jinja template can use the common chat parser.
--callback chat_templates(state()) -> {ok, erllama_chat:templates_ref()} | {error, term()}.
+-doc "Return the native handle for a standalone Jinja template to use the common chat parser.".
+-callback chat_templates(state()) -> {ok, reference()} | {error, term()}.
 
 %% Multimodal (libmtmd) support. media_caps/1 reports the loaded
 %% projector's modalities (`undefined` when the model has none);

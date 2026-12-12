@@ -84,7 +84,7 @@ full setup.
 
 -record(tp, {
     %% This VM's copy of the vocabulary.
-    vocab :: erllama_nif:model_ref() | undefined,
+    vocab :: reference() | undefined,
     %% Rank 0's process; `undefined' in the shared state.
     worker :: pid() | undefined,
     %% The split, part of the KV's identity: a checkpoint restores only
@@ -151,7 +151,7 @@ vocab_info(#tp{vocab = M}) ->
         {error, _} = E -> E
     end.
 
--spec get_model_ref(#tp{}) -> erllama_nif:model_ref().
+-spec get_model_ref(#tp{}) -> reference().
 get_model_ref(#tp{vocab = M}) -> M.
 
 apply_chat_template(#tp{vocab = M}, Request) ->

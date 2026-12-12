@@ -105,7 +105,7 @@ run after which change, are in
 1. Add the key to `MODEL_OPT_KEYS` or `CONTEXT_OPT_KEYS` in
    `erllama_opts.erl`.
 2. `erllama_model_llama` forwards `model_opts` and `context_opts` to
-   `erllama_nif:load_model/2` and `new_context/2`; read the key in
+   [`erllama_nif:load_model/2`][nif-src] and `new_context/2`; read the key in
    `c_src/erllama_nif_model.c` (`nif_load_model`) or
    `c_src/erllama_nif_context.c` (`nif_new_context`).
 3. If it changes the KV layout, fold it into the cache key
@@ -216,7 +216,7 @@ Follow [apps/erllama/UPDATE_LLAMA.md](apps/erllama/UPDATE_LLAMA.md).
    command is `write`: it asks for approval by default and never runs
    alongside other calls.
 2. Dispatch it in `execute/3`; resolve every path with
-   `erllama_server_workspace:resolve/2`.
+   [`erllama_server_workspace:resolve/2`][server-workspace-src].
 3. Test it in `erllama_server_tools_tests`, and the loop in
    `erllama_server_agent_SUITE`, which scripts the model with
    `erllama_server_agent_script` through the application env key
@@ -227,7 +227,7 @@ Follow [apps/erllama/UPDATE_LLAMA.md](apps/erllama/UPDATE_LLAMA.md).
 1. Add a clause to `command/1` in `erllama_server_cli.erl` and its line
    to `?USAGE`.
 2. The handler calls the release only through
-   `erllama_server_client:call/3`; never call an erllama module from the
+   [`erllama_server_client:call/3`][server-client-src]; never call an erllama module from the
    CLI.
 3. Test the parsing in `erllama_server_cli_tests`; in
    `erllama_server_rpc_SUITE`, `leaked/1` fails if the client node
@@ -242,3 +242,7 @@ Follow [apps/erllama/UPDATE_LLAMA.md](apps/erllama/UPDATE_LLAMA.md).
    `erllama_server_mcp_endpoint`.
 3. Test with `erllama_server_mcp_SUITE` (real servers over Streamable
    HTTP and stdio) and `erllama_server_mcp_tests`.
+
+[nif-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_nif.erl
+[server-client-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama_server/src/erllama_server_client.erl
+[server-workspace-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama_server/src/erllama_server_workspace.erl

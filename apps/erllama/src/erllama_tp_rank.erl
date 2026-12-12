@@ -101,9 +101,9 @@ stop(Pid) -> gen_server:stop(Pid).
 
 -doc """
 Load `Path` split over the group and create its context. Every rank but
-0 makes this call with the same file and `{ModelOpts, ContextOpts}`
-(those of `erllama_nif:load_model/2` and `new_context/2`); rank 0 loads
-it when the serving node loads the model.
+0 makes this call with the same file and `{ModelOpts, ContextOpts}`.
+The two maps configure model loading and context creation respectively.
+Rank 0 loads the file when the serving node loads the model.
 """.
 -spec load(pid(), string(), {map(), map()}) -> ok | {error, term()}.
 load(Pid, Path, Opts) -> gen_server:call(Pid, {load, Path, Opts}, infinity).
@@ -210,6 +210,7 @@ describe(Path, {MOpts, COpts}, World) ->
         kv_format => erllama_nif:kv_format()
     }.
 
+-doc false.
 -spec init(map()) -> {ok, state()} | {stop, term()}.
 init(#{rank := Rank, world := World, join := Join} = Opts) ->
     Gpu = maps:get(gpu, Opts, 0),
@@ -222,6 +223,7 @@ init(#{rank := Rank, world := World, join := Join} = Opts) ->
             {stop, Why}
     end.
 
+-doc false.
 handle_call({matvec, W, X}, _From, #state{handle = H} = S) ->
     {reply, erllama_tp:matvec(H, W, X), S};
 handle_call({reduce, V}, _From, #state{handle = H} = S) ->
@@ -253,6 +255,7 @@ handle_call(info, _From, #state{rank = R, world = W} = S) ->
 handle_call(_Req, _From, S) ->
     {reply, {error, not_loaded}, S}.
 
+-doc false.
 handle_cast(_Msg, S) ->
     {noreply, S}.
 
@@ -260,6 +263,7 @@ handle_cast(_Msg, S) ->
 %% another generation is stale and one applied already is a duplicate
 %% (both dropped and counted); the next one is applied; a gap means
 %% this rank no longer has the serving rank's KV state, so it stops.
+-doc false.
 handle_info({erllama_tp, Gen, _Seq, _Cmd}, #state{gen = G, stale = N} = S) when Gen =/= G ->
     {noreply, S#state{stale = N + 1}};
 handle_info({erllama_tp, _Gen, Seq, _Cmd}, #state{seq = Last, duplicates = N} = S) when
@@ -326,6 +330,7 @@ forward(Gen, Followers, OwnerRef, Base) ->
         forward(Gen, Followers, OwnerRef, Base)
     end.
 
+-doc false.
 terminate(_Reason, #state{handle = H, host = B} = S) ->
     _ = B =/= undefined andalso erllama_model_llama:terminate(B),
     _ = [erllama_nif:free_context(C) || C <- [S#state.ctx, S#state.ref_ctx], C =/= undefined],

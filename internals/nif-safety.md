@@ -51,7 +51,7 @@ Two resource types matter:
 ```
 
 `enif_keep_resource` keeps the model resource alive while any context
-references it. `erllama_nif:free_model/1` returns `{ok, deferred}`
+references it. [`erllama_nif:free_model/1`][nif-src] returns `{ok, deferred}`
 while contexts or LoRA adapters still use the model; the last one to
 drop it performs the free (`context_drops_model` and
 `model_drops_adapter` in `erllama_nif.c`). `llama_free_context` reads from the
@@ -67,7 +67,7 @@ through documented APIs.
 Each resource carries a `pthread_mutex` that every NIF function takes
 before touching the llama struct:
 
-1. **Race-free explicit free.** `erllama_nif:free_context/1` takes the
+1. **Race-free explicit free.** [`erllama_nif:free_context/1`][nif-src] takes the
    mutex, frees the llama context and sets the pointer to `NULL` under
    it. A later call on the same resource finds the pointer `NULL` when
    it takes the lock (`erllama_lock_ctx` in `erllama_nif_int.h`) and
@@ -137,7 +137,7 @@ For typical cache files the page cache already makes the second
 
 ## `fsync_dir` and link durability
 
-`erllama_nif:fsync_dir/1` opens a directory and `fsync(2)`s it. The
+[`erllama_nif:fsync_dir/1`][nif-src] opens a directory and `fsync(2)`s it. The
 [publish protocol](publish-protocol.md) calls it after `link(2)`, so
 the new directory entry is on stable storage. The path is copied with
 `copy_path`, which rejects empty and oversized paths and embedded NUL
@@ -160,3 +160,5 @@ The failure modes these guard against crash the BEAM rather than
 return an error, so there is no graceful fallback: if one of these
 tests flips on a change, the change is wrong. Add a test where the
 table says there is none before relying on the behaviour.
+
+[nif-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_nif.erl

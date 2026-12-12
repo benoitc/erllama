@@ -124,7 +124,7 @@ other available, unreferenced row, node-wide, and returns
 
 `live_key` is one value for the whole node, held by the meta server:
 the finish key of the most recent request that saved one
-(`erllama_model` calls `erllama_cache_meta_srv:set_live_key/1` after a
+(`erllama_model` calls [`erllama_cache_meta_srv:set_live_key/1`][cache-meta-srv-src] after a
 finish save). It protects that row, the most likely resume target of
 the next turn, from eviction until another request's finish replaces
 it. It is not per model or per session: with several models or
@@ -178,3 +178,5 @@ Both intentional:
    have benchmark data we trust enough to ship a default.
 
 Both are tracked for v2; neither blocks production use of v1.
+
+[cache-meta-srv-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_cache_meta_srv.erl

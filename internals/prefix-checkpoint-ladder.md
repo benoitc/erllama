@@ -47,7 +47,7 @@ hits the largest boundary it still matches and prefills only the
 divergent tail. The rows are ordinary `cold` rows: no new save reason,
 no format change, the same reservation and publication rules.
 
-- **Boundaries** (`erllama_cache_policy:cold_save_segments/2`): up to
+- **Boundaries** ([`erllama_cache_policy:cold_save_segments/2`][cache-policy-src]): up to
   `max_ladder_rows` points spaced `ladder_interval` apart (rounded down
   to a multiple of `boundary_align_tokens`), at or above
   `cold_min_tokens` and strictly below the trimmed boundary, plus the
@@ -107,3 +107,5 @@ large and R small.
   pinned, survives `gc/0`, and a later prompt resumes from it.
 - Not covered: a follow-up prompt that shares only a ladder boundary
   (no `agent_prefix`) resuming from that row as a `partial` hit.
+
+[cache-policy-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_cache_policy.erl

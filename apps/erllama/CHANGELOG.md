@@ -589,7 +589,7 @@ this project adheres to [Semantic Versioning](https://semver.org).
   unset = no-op. Drives the new
   `erllama_chat_*_duration_seconds` Prometheus histograms
   on the server side.
-- `erllama_app:start/2` enables
+- The `start/2` callback in `erllama_app` enables
   `erlang:system_flag(scheduler_wall_time, true)` at boot so callers
   (the server's metrics module among them) can read per-scheduler
   busy ratios for the autoparser dirty-pool monitoring.
@@ -616,7 +616,7 @@ this project adheres to [Semantic Versioning](https://semver.org).
 - Streaming API: `{erllama_token, _, {tool_call_delta, _}}`
   and `erllama_tool_call_end` messages, plus the matching
   step result variants. The engine no longer classifies tool-call
-  bytes mid-stream. Callers using `erllama:infer/4`
+  bytes mid-stream. Callers using `infer/4`
   directly buffer tokens and call `erllama:chat_parse/3`
   at done for structured extraction. HTTP wire format on the
   server is unchanged.
@@ -624,21 +624,21 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ### Changed
 
-- `erllama:chat_apply/3' becomes `chat_apply/2` (drops the
-  `ToolsHash' parameter). `erllama_chat_cache' shrinks to
-  caching only the heavy `common_chat_templates_init' ref per model;
+- `chat_apply/3` becomes `chat_apply/2` (drops the
+  `ToolsHash` parameter). `erllama_chat_cache` shrinks to
+  caching only the heavy `common_chat_templates_init` ref per model;
   each request invokes `common_chat_templates_apply` fresh because
-  the synthesized parser is sensitive to `tool_choice' and
-  `parallel_tool_calls' (now folded into the NIF Inputs map).
+  the synthesized parser is sensitive to `tool_choice` and
+  `parallel_tool_calls` (now folded into the NIF Inputs map).
 
 ### Added
 
 - Public `chat_apply/2` + `chat_parse/3` that delegate
   to `erllama_chat` via the model gen_statem so callers can
-  build a `chat_params_ref' and parse model output without touching
+  build a `chat_params_ref` and parse model output without touching
   the underlying NIF model resource. Backend gains an optional
-  `get_model_ref/1' callback; the stub backend returns
-  `{error, chat_not_supported}'. `chat_purge/1' drops cached entries
+  `get_model_ref/1` callback; the stub backend returns
+  `{error, chat_not_supported}`. `chat_purge/1` drops cached entries
   on demand for a given model id.
 
 ### Fixed
@@ -800,9 +800,9 @@ this project adheres to [Semantic Versioning](https://semver.org).
   writes an `agent_prefix` KV checkpoint at exactly that boundary - independent of the
   `cold_min/cold_max` band - and pins it so the hot, shared system+tools prefix is not
   evicted under churn. The pin is bounded to one row per namespace
-  (`erllama_cache_key:namespace/3`), survives restart (recovered from the
+  (`namespace/3` in `erllama_cache_key`), survives restart (recovered from the
   persisted save reason on the disk scan), and is re-applied on a warm resume that
-  lands on the boundary. New `erllama_cache_meta_srv:pin_row/2`, `?POS_PINNED`
+  lands on the boundary. New `pin_row/2` in `erllama_cache_meta_srv`, `?POS_PINNED`
   row field, `?C_SAVES_AGENT_PREFIX` counter (`saves_agent_prefix`), and KVC save
   reason 6 (mirrors ds4 `AGENT_SYSTEM`). Cold-prefill segments now carry a per-boundary
   save reason.
@@ -815,7 +815,7 @@ this project adheres to [Semantic Versioning](https://semver.org).
   even when it retokenises (chat-template wrapping, tool rendering,
   generated ids vs re-tokenised assistant text), where the old
   token-keyed cache went cold every turn. The longest-prefix lookup
-  (`erllama_cache_meta_srv:lookup_longest_text_prefix/2`)
+  (`lookup_longest_text_prefix/2` in `erllama_cache_meta_srv`)
   scans stored byte-prefix lengths and resumes from the longest match.
   The uncovered suffix reuses the caller's original tokens when the
   byte boundary lands on a token boundary (token-exact resume - so a
@@ -1215,7 +1215,7 @@ the llama.cpp multi-GPU / flash-attention / KV-quant params.
 
 #### `prefill_only/2` (#21)
 
-- `erllama:prefill_only/2` and `erllama_model:prefill_only/2` decode
+- `erllama:prefill_only/2` and its counterpart in `erllama_model` decode
   a prompt into KV state and fire a finish save without sampling
   any output tokens. Returns a `prefill_result()` map carrying
   `context_tokens`, `committed_tokens`, `finish_key`, and
@@ -1360,7 +1360,7 @@ are backwards-compatible; existing API call sites unchanged.
   (16 files, mostly Metal/CUDA tweaks plus a new
   `ggml-cuda/allreduce` kernel pair). Public `llama.h` API used
   by the NIF is unchanged (#15).
-- `erllama_inflight:register/2` and `unregister/1` switched to
+- In `erllama_inflight`, `register/2` and `unregister/1` switched to
   `ets:insert_new` / `ets:take` so the new atomics counter sees
   only true admissions and true removals; double-register or
   double-unregister become observable no-ops (#13).
@@ -1490,7 +1490,7 @@ Initial public release.
 - `erllama:load_adapter/2`, `unload_adapter/2`,
   `set_adapter_scale/3`, `list_adapters/1`. Per-adapter sha256 +
   scale fold into the cache via
-  `erllama_cache_key:effective_fingerprint/2`, so rows produced
+  `effective_fingerprint/2` in `erllama_cache_key`, so rows produced
   with adapter A never collide with rows from adapter B.
   Snapshot-at-admission semantics keep in-flight requests on
   their original fingerprint even if an adapter mutation arrives

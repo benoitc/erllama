@@ -4,9 +4,10 @@ This page records why erllama_server is shaped the way it is: the
 decisions a change to the release must keep, or revisit on purpose.
 You need it before you change the supervision tree, the service API,
 how jobs reach the library, how tools run, or what the release writes
-to disk. For how to use the release, see the
-[server README](../apps/erllama_server/README.md) and the guides in
-`guides/server/`.
+to disk. For an overview, see the
+[server README](https://github.com/benoitc/erllama/blob/main/apps/erllama_server/README.md).
+To run the release, follow the [installation guide](../guides/server/install.md)
+and the [walkthrough](../guides/server/demo.md).
 
 ## One facade: `erllama_server_api`
 

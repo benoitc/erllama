@@ -5,7 +5,7 @@ running: one release loads your models and owns the conversations, runs
 and agent sessions, and the `erllama` CLI, HTTP clients and other
 Erlang nodes are clients of it. You need this page to run it. To call a
 model from your own OTP application without a service, use the
-[erllama library](../erllama/README.md) instead.
+[erllama library](https://hexdocs.pm/erllama/readme.html) instead.
 
 ## What you get
 

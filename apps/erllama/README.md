@@ -275,8 +275,8 @@ erllama_sup
 └── erllama_scheduler                cache eviction scheduler (memory pressure), off by default
 ```
 
-`erllama_cache_tiers_boot` is a child id, not a module: it runs
-`erllama_cache:start_configured_tiers/0`.
+The supervisor uses the child ID `erllama_cache_tiers_boot` to run
+`start_configured_tiers/0` in `erllama_cache`.
 
 Models point at a tier with `tier` + `tier_srv` in their load config.
 
@@ -292,8 +292,8 @@ A model too large for one machine can be split over several GPUs on
 several machines (experimental, CUDA with NCCL): see the
 [tensor parallelism guide](../../guides/tensor-parallel.md). For an
 HTTP server (OpenAI, Anthropic and Ollama shapes), a CLI and agent
-sessions on top of this library, see the server app in
-[`apps/erllama_server`](../erllama_server/README.md).
+sessions on top of this library, see the
+[server README](https://github.com/benoitc/erllama/blob/main/apps/erllama_server/README.md).
 
 ## Requirements
 
@@ -342,8 +342,8 @@ Bumping the vendored `llama.cpp` is covered in
 
 ## Related projects
 
-- [`erllama_server`](../erllama_server/README.md), in this repository:
-  the server release and the `erllama` CLI built on this library.
+- [`erllama_server`](https://github.com/benoitc/erllama/blob/main/apps/erllama_server/README.md)
+  provides the server release and the `erllama` CLI built on this library.
 - Splitting one model over several machines is part of erllama itself;
   see [tensor parallelism](../../guides/tensor-parallel.md).
 

@@ -35,7 +35,8 @@ NCCL); `caps/0` says whether this build has one.
 
 -define(AGENT_IDLE_MS, 3600000).
 
--type rank() :: erllama_nif:tp_rank_ref().
+-doc "Native rank handle returned by `open/5`. Use it on the node that opened it.".
+-type rank() :: reference().
 -type join() ::
     fun((Round :: pos_integer(), Bytes :: binary()) -> {ok, binary()} | {error, term()})
     | {call, gen_server:server_ref()}.

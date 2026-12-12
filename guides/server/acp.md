@@ -73,8 +73,8 @@ messages go over stdin/stdout; diagnostics go to standard error.
 - `erllama_server_acp_map.erl` — the pure mapping layer: request
   params to release specs, job events to `session/update` payloads,
   turn reasons to stop reasons, JSON-RPC envelopes and error codes.
-- `erllama_server_acp_session.erl` — one follower per session, attached
-  with `erllama_server_client:follow/4` from cursor 0, forwarding job
+- `erllama_server_acp_session.erl` — one follower per session. It calls
+  `follow/4` in `erllama_server_client` from cursor 0 and forwards job
   events to the dispatcher.
 - `erllama_server_cli_acp.erl` — the `erllama acp` command, registered
   in `erllama_server_cli.erl` (`--model`, `--workspace`, `--yes`,

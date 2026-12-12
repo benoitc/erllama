@@ -200,7 +200,7 @@ The model fires cache saves at stable boundaries:
 | `shutdown` | During unload or model process stop. |
 
 A cold prefill is split into segments (`setup_cold/2`, from
-`erllama_cache_policy:cold_save_segments/2` and `build_cold_ladder/3`):
+[`erllama_cache_policy:cold_save_segments/2`][cache-policy-src] and `build_cold_ladder/3`):
 each segment boundary but the last fires a save as the prefill cursor
 reaches it (`maybe_fire_cold_save/2`). With the default
 `max_ladder_rows => 0` that is one save at the trimmed boundary; see
@@ -244,7 +244,7 @@ These read a public ETS row and are safe to call from a hot path.
 | Stage | Module and functions |
 |---|---|
 | Admission, sequences, sessions | `erllama_model`: `admit/2`, `start_request/4`, the `setup_*` functions |
-| Cache resolution | `erllama_model` (lookup chain), `erllama_cache_meta_srv:lookup_longest_text_prefix/2`, `lookup_exact_or_wait/2` |
+| Cache resolution | `erllama_model` (lookup chain), [`erllama_cache_meta_srv:lookup_longest_text_prefix/2`][cache-meta-srv-src], `lookup_exact_or_wait/2` |
 | Ladder and save gating | `erllama_cache_policy` |
 | The tick | `erllama_model`: `step_tick/1`, `maybe_media_tick/1`, `maybe_spec_tick/1`, `maybe_mtp_batch_tick/1`, `step_tick_ops/1` |
 | Recovery | `erllama_model`: `recover_in_place/2`, `fail_all_requests/2` |
@@ -252,3 +252,5 @@ These read a public ETS row and are safe to call from a hot path.
 | Backend callbacks | `erllama_model_backend`; `erllama_model_llama` (llama.cpp), `erllama_model_tp` (a split model) |
 | Request options | `erllama_opts` |
 
+[cache-meta-srv-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_cache_meta_srv.erl
+[cache-policy-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_cache_policy.erl

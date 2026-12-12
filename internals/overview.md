@@ -135,7 +135,7 @@ Library (`apps/erllama/src`):
 | NIF | `erllama_nif` and `c_src/` (`erllama_nif_*.c` by area, `erllama_safe.cpp`, the C++ shims for chat, media, ngram drafting, MTP and tensor parallelism) |
 
 Server (`apps/erllama_server/src`): the table by area is in the
-[server README](../apps/erllama_server/README.md#where-the-code-is).
+[server README](https://github.com/benoitc/erllama/blob/main/apps/erllama_server/README.md#where-the-code-is).
 
 ## Where to read next
 

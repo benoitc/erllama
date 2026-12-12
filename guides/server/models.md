@@ -43,9 +43,10 @@ $R/bin/erllama pull https://example.com/model.gguf --sha256 9f86d0...
 ## Serve a model on a rank group
 
 For release startup, follow [Start a serving node and two ranks](tensor-parallel.md).
-For manual registration, start the named coordinator on your serving node and configure each rank as
-described in the [tensor-parallel guide](../tensor-parallel.md). Register the
-same absolute GGUF path on the serving node. For example, for two ranks:
+For manual registration, follow the
+[library's tensor-parallel guide](https://hexdocs.pm/erllama/tensor-parallel.html#2-start-a-coordinator)
+to start a named coordinator on the serving node and configure each rank.
+Register the same absolute GGUF path on the serving node. Here is an example for two ranks.
 
 ```erlang
 Group = #{group_id => <<"glm">>, generation => 1, world => 2,
