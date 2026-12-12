@@ -464,7 +464,8 @@ request_error({split_model, M}) ->
     [
         "model ",
         to_bin(M),
-        " is split across a rank group and stays loaded; stop its rank releases to free it"
+        " is split across a rank group and stays loaded. Stop any rank release to free it. "
+        "The coordinator kills the other rank releases."
     ];
 request_error({model_not_loaded, M}) ->
     ["model ", to_bin(M), " is not loaded (see erllama models)"];
