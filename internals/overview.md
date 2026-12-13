@@ -12,8 +12,7 @@ assumes a term you do not know. How to make and check a change is in
 ```
 apps/erllama          the library (Hex package erllama): models, requests,
                       the KV cache, one NIF over llama.cpp
-apps/erllama_server   the release: runs, conversations, agent sessions,
-                      tools, MCP, the HTTP APIs and the `erllama` CLI
+apps/erllama_server   the release, HTTP APIs, rank groups and `erllama` CLI
 ```
 
 The library knows models, requests and the cache; it has no notion of
@@ -34,8 +33,8 @@ OTP application.
 | rank | one GPU of a tensor-parallel group, as a process on its node | `erllama_tp_rank`, `erllama_tp` |
 | follower | a rank other than 0: it applies rank 0's command stream in order | `erllama_tp_rank` |
 | run | one generation in the server: a process that owns an erllama stream and numbers its events | `erllama_server_run` |
-| job | anything a client can attach to and follow by id: a run, a download or an agent session | `erllama_server_runs`, `erllama_server_job` |
-| agent session | one `gen_statem` per conversation that generates, asks for approvals and runs tools | `erllama_server_agent` |
+| job | anything a client can attach to and follow by id: a run or a download | `erllama_server_runs`, `erllama_server_job` |
+| stored response | an OpenAI response and its immutable continuation | `erllama_server_responses` |
 
 ## The library's supervision tree
 
@@ -72,12 +71,9 @@ erllama_server_sup                  rest_for_one
 ├── erllama_server_registry
 ├── erllama_server_models
 ├── erllama_server_runs
-├── erllama_server_convs
 ├── erllama_server_responses
 ├── erllama_server_run_sup          runs (temporary)
 ├── erllama_server_pull_sup         downloads (temporary)
-├── erllama_server_agent_sup        agent sessions (temporary)
-├── erllama_server_mcp
 └── erllama_server_http
 ```
 

@@ -110,11 +110,12 @@ def check_rejected_peer(launcher, folder, env, stack, ports, log_name, tls_log):
 
 def check_group(port, state, reason=None, slots=None):
     code, status = request(port, "/status")
-    assert code == 200 and status["api"] == 2, status
+    assert code == 200 and status["api"] == 3, status
     legacy = {"node": str, "server_vsn": str, "erllama_vsn": str, "models": list,
-              "active_runs": int, "active_pulls": int, "runs": dict, "agents": list,
-              "mcp": list, "cache": dict, "failures": list, "failure_counts": dict}
+              "active_runs": int, "active_pulls": int, "runs": dict,
+              "cache": dict, "failures": list, "failure_counts": dict}
     assert all(isinstance(status[k], t) for k, t in legacy.items()), status
+    assert status.keys().isdisjoint({"agents", "mcp"}), status
     assert {"vram", "pressure"} <= status.keys()
     group, = status["groups"]
     assert (group["group_id"], group["world"], group["generation"]) == ("smoke", 2, 1), group

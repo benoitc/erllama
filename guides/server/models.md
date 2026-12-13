@@ -141,7 +141,7 @@ model is refused with `split_model` (see above).
 
 A model serves several requests at the same time: by default 4, set by
 `parallel`. llama.cpp batches them into one decode per step, so a short
-question from an HTTP client gets its first token while an agent is in
+question from an HTTP client gets its first token while another client is in
 the middle of a long reply on the same model, instead of waiting for
 the reply to end.
 
@@ -164,7 +164,7 @@ qwen:latest  generating  ctx 8192  q4_k_m  2 of 4 sequences busy  in use by 2
   config); without it, `default_parallel` applies.
 - With `kv_unified` (the default), the requests share one pool of
   `n_ctx` cells, and each one may use up to `n_ctx`. Size `n_ctx` for
-  the requests you expect at the same time. Long agent conversations
+  the requests you expect at the same time. Long prompts
   take most of it, and a request that does not fit ends with an error.
 - With `kv_unified => false`, each request gets a fixed
   `n_ctx / parallel`.
@@ -197,7 +197,7 @@ model. Configure it under
 
 | Setting | Default | Holds |
 |---|---|---|
-| `data_dir` | `ERLLAMA_DATA_DIR`, else `~/.local/share/erllama` (Linux) or `~/Library/Application Support/erllama` (macOS) | `registry.json` and `blobs/` (models), `conversations/` (one log per conversation) and `responses/` (stored responses) |
+| `data_dir` | `ERLLAMA_DATA_DIR`, else `~/.local/share/erllama` (Linux) or `~/Library/Application Support/erllama` (macOS) | `registry.json` and `blobs/` (models) and `responses/` (stored responses) |
 
 - `registry.json` is rewritten atomically on each change.
 - A registry file that cannot be read is renamed

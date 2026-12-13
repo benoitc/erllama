@@ -6,17 +6,13 @@
 %% The OpenAI Responses API: `POST /v1/responses' (streamed as typed
 %% server-sent events when asked), `GET' and `DELETE /v1/responses/{id}'.
 %%
-%% A stored response (`store', the default) is a turn of a server-side
-%% conversation: `previous_response_id' continues it, with its history
-%% and the KV cache warmth of the previous turn. `store: false' without
-%% a previous response is a stateless request.
+%% Stored responses carry the message history and finish key needed
+%% to continue with previous_response_id.
 %%
 %% A cancelled run (the client went away, or the run was cancelled)
 %% ends with status `cancelled' and the output made so far. It is kept
-%% when stored like any other response; its conversation does not take
-%% the cancelled turn, so continuing it starts from the last turn that
-%% completed. When the client went away, erllama_server_responses keeps
-%% it once the run has ended, however long that takes.
+%% when requested, but only completed turns enter the history.
+%% A detached keeper saves the result if the client disconnects.
 
 -export([create/1, retrieve/1, delete/1]).
 -export([request/1]).
@@ -26,7 +22,7 @@
     base_object/2,
     message_item/3,
     call_item/4,
-    keep/2,
+    keep/3,
     keep_gone/1,
     item_status/1,
     indexed/1
@@ -71,7 +67,7 @@ create(Req) ->
 
 retrieve(Req) ->
     case erllama_server_responses:get(livery_req:binding(<<"id">>, Req)) of
-        {ok, Response, _Conv} -> erllama_server_http_kit:json(200, Response);
+        {ok, Response} -> erllama_server_http_kit:json(200, Response);
         {error, not_found} -> erllama_server_http_kit:err(openai, 404, <<"response not found">>)
     end.
 
@@ -86,15 +82,14 @@ delete(Req) ->
             erllama_server_http_kit:err(openai, 404, <<"response not found">>)
     end.
 
-%% A Responses request as a run spec (with its conversation), and what
-%% the response object needs.
 -spec request(map()) -> {ok, map(), map()} | {error, term()}.
 request(Body) ->
     case {fields(Body), unsupported_values(Body)} of
         {ok, ok} ->
             case {input(Body), opts(Body), previous(Body)} of
-                {{ok, Msgs}, {ok, Opts}, {ok, Conv}} ->
-                    {ok, spec(Body, Msgs, Opts, Conv), meta(Body)};
+                {{ok, Msgs}, {ok, Opts}, {ok, History, Key}} ->
+                    Spec = spec(Body, History ++ Msgs, Opts, Key),
+                    {ok, Spec, (meta(Body))#{previous => {History, Key}}};
                 {{error, _} = E, _, _} ->
                     E;
                 {_, {error, _} = E, _} ->
@@ -127,8 +122,13 @@ unsupported_values(#{<<"truncation">> := T}) when T =/= <<"disabled">> ->
 unsupported_values(_) ->
     ok.
 
-spec(Body, Msgs, Opts, Conv) ->
-    Spec0 = #{messages => Msgs, opts => Opts, conversation_id => Conv},
+spec(Body, Msgs, Opts, Key) ->
+    RunOpts =
+        case Key of
+            undefined -> Opts;
+            _ -> Opts#{parent_key => Key}
+        end,
+    Spec0 = #{messages => Msgs, opts => RunOpts},
     case maps:find(<<"model">>, Body) of
         {ok, M} when is_binary(M) -> Spec0#{model => M};
         _ -> Spec0
@@ -154,19 +154,13 @@ meta(Body) ->
         )
     }.
 
-%% The conversation to continue: a copy of the previous response's
-%% (a branch of its own), a new one when this response is stored, none
-%% for a stateless request.
 previous(#{<<"previous_response_id">> := Prev}) when is_binary(Prev) ->
     case erllama_server_responses:continue(Prev) of
-        {ok, Conv} -> {ok, Conv};
+        {ok, _, _} = Snapshot -> Snapshot;
         {error, _} -> bad([<<"previous response not found: ">>, Prev], <<"previous_response_id">>)
     end;
-previous(Body) ->
-    case maps:get(<<"store">>, Body, true) of
-        false -> {ok, none};
-        _ -> {ok, undefined}
-    end.
+previous(_) ->
+    {ok, [], undefined}.
 
 input(Body) ->
     Instructions =
@@ -192,7 +186,7 @@ fold_items([], Acc) ->
     {ok, lists:reverse(Acc)};
 fold_items([#{<<"type">> := <<"function_call">>} = Call | Rest], Acc) ->
     Tc = #{
-        type => function,
+        type => <<"function">>,
         id => maps:get(<<"call_id">>, Call, null),
         function => #{
             name => maps:get(<<"name">>, Call),
@@ -348,10 +342,13 @@ choice(Choice, Tools, Body, Opts) ->
 
 respond(Spec, #{stream := Stream} = Meta) ->
     case erllama_server_api:start_run(Spec) of
-        {ok, #{run_id := Run, conversation_id := Conv}} ->
+        {ok, #{run_id := Run}} ->
             Id = erllama_server_http_kit:id(<<"resp_">>, Run),
             Ctx = Meta#{
-                id => Id, run => Run, conv => Conv, created => erllama_server_http_kit:now_s()
+                id => Id,
+                run => Run,
+                messages => maps:get(messages, Spec),
+                created => erllama_server_http_kit:now_s()
             },
             case Stream of
                 true ->
@@ -371,18 +368,29 @@ complete(#{run := Run} = Ctx) ->
             erllama_server_http_kit:api_error(openai, R);
         {done, #{data := Result}, _} ->
             Obj = response_object(Ctx, Result),
-            ok = keep(Ctx, Obj),
+            ok = keep(Ctx, Obj, Result),
             erllama_server_http_kit:json(200, Obj);
         {gone, _} ->
             ok = keep_gone(Ctx),
             erllama_server_http_kit:err(openai, 499, <<"client closed the request">>)
     end.
 
-keep(#{store := true, id := Id, conv := Conv}, Obj) when is_binary(Conv) ->
-    _ = erllama_server_responses:put(Id, Obj, Conv),
+keep(#{store := false}, _, _) ->
     ok;
-keep(_, _) ->
-    ok.
+keep(#{id := Id, previous := {History, Key}}, Obj, #{finish_reason := cancelled}) ->
+    store_response(Id, Obj, History, Key);
+keep(#{id := Id, messages := Messages}, Obj, Result) ->
+    Reply = erllama_server_generate:reply_message(Result),
+    store_response(Id, Obj, Messages ++ [Reply], maps:get(finish_key, Result)).
+
+store_response(Id, Obj, Messages, Key) ->
+    case erllama_server_responses:put(Id, Obj, Messages, Key) of
+        ok ->
+            ok;
+        {error, Reason} ->
+            logger:warning(#{msg => "failed to store response", response_id => Id, reason => Reason}),
+            ok
+    end.
 
 %% The client went away and its run is being cancelled: once the run
 %% has ended, keep what it made (when stored). The wait is not the
@@ -398,7 +406,7 @@ keep_on_end(#{run := Run} = Ctx) ->
             timer:sleep(?GONE_POLL_MS),
             keep_on_end(Ctx);
         {ok, #{finish_reason := _} = R} ->
-            keep(Ctx, response_object(Ctx, R));
+            keep(Ctx, response_object(Ctx, R), R);
         _ ->
             %% Failed, or gone after its retention.
             ok

@@ -115,17 +115,13 @@ format_runs([]) ->
     "no runs\n";
 format_runs(Rs) ->
     [
-        io_lib:format("~s  ~p  ~p  ~ts  ~ts~n", [
+        io_lib:format("~s  ~p  ~p  ~ts~n", [
             Id,
             maps:get(kind, R, run),
             run_state(Status, maps:get(phase, R, running)),
-            Model,
-            case Conv of
-                undefined -> <<"-">>;
-                _ -> Conv
-            end
+            Model
         ])
-     || #{run_id := Id, status := Status, model := Model, conversation_id := Conv} = R <- Rs
+     || #{run_id := Id, status := Status, model := Model} = R <- Rs
     ].
 
 %% A running run's phase says more than `running'.

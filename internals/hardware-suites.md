@@ -38,9 +38,6 @@ These run with stub models; only the cases below need a real file.
 |---|---|---|
 | `erllama_server_http_SUITE` | the real-model cases; `real_model_image_chat` | `LLAMA_TEST_MODEL`; `LLAMA_TEST_VISION_MODEL` + `LLAMA_TEST_MMPROJ` |
 | `erllama_server_rpc_SUITE` | the real-model cases, on the release node | `LLAMA_TEST_MODEL` |
-| `erllama_server_agent_SUITE` | `real_model_reads_a_file` | `LLAMA_TEST_MODEL` (a tool-capable GGUF) |
-| `erllama_server_compact_SUITE` | `real_model_summary` | `LLAMA_TEST_MODEL` |
-| `erllama_server_convs_SUITE` | `real_model_warm_after_restart` | `LLAMA_TEST_MODEL` |
 | `erllama_server_registry_tests` (EUnit) | `gguf_real_model_test` | `LLAMA_TEST_MODEL` |
 
 ## Tensor-parallel suites on CUDA hosts
@@ -82,7 +79,7 @@ ERLLAMA_TP_HOSTS=hostA,hostB rebar3 ct --dir apps/erllama/test \
 |---|---|
 | the cache, the save path, the publish protocol, the ladder | the default EUnit and PropEr runs, then `erllama_real_model_SUITE` and `erllama_family_SUITE`; `erllama_tp_checkpoint_SUITE` if the checkpoint payload or the KV format changed |
 | NIF decode, sampling, KV operations (`apps/erllama/c_src`) | `erllama_nif_tests` and `prop_erllama_nif` with `LLAMA_TEST_MODEL`, `erllama_real_model_SUITE`, `erllama_stale_logits_SUITE`, `erllama_family_SUITE` |
-| chat templates or tool-call parsing | `erllama_chat_SUITE`, `erllama_real_model_SUITE`, `erllama_server_agent_SUITE` |
+| chat templates or tool-call parsing | `erllama_chat_SUITE`, `erllama_real_model_SUITE`, `erllama_server_rpc_SUITE` |
 | speculative decoding (ngram or MTP), the tick order | `erllama_speculative_tests` (stub), the ngram cases of `erllama_real_model_SUITE`, `erllama_stale_logits_SUITE`; for MTP, `erllama_tp_mtp_SUITE` (its `ERLLAMA_TP_GLM_ONE` cases run on one GPU) and `erllama_tp_rollback_SUITE` |
 | tensor parallelism (`erllama_tp*`, `erllama_model_tp`, `erllama_tp_nif.cpp`) | `erllama_tp_bootstrap_SUITE`, then `erllama_tp_nccl_SUITE`, `erllama_tp_failure_SUITE`, `erllama_tp_checkpoint_SUITE`; the GLM suites for hybrid-model work |
 | multimodal | `erllama_vision_SUITE` (with the audio pair if you touched audio), `real_model_image_chat` in `erllama_server_http_SUITE` |

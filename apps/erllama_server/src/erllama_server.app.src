@@ -2,7 +2,7 @@
 %% See the LICENSE file at the project root.
 %%
 {application, erllama_server, [
-    {description, "erllama server release: models, conversations, agent runs and APIs"},
+    {description, "erllama server release: inference, tensor parallelism and model management"},
     {vsn, "0.3.0"},
     {registered, [
         erllama_server_sup,
@@ -10,12 +10,9 @@
         erllama_server_registry,
         erllama_server_models,
         erllama_server_runs,
-        erllama_server_convs,
         erllama_server_responses,
         erllama_server_run_sup,
         erllama_server_pull_sup,
-        erllama_server_agent_sup,
-        erllama_server_mcp,
         erllama_server_http
     ]},
     {mod, {erllama_server_app, []}},
@@ -25,8 +22,7 @@
         crypto,
         erllama,
         livery,
-        instrument,
-        barrel_mcp
+        instrument
     ]},
     {env, []},
     {modules, []},

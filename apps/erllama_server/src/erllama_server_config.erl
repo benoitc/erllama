@@ -19,7 +19,6 @@ defaults() ->
         run_retention_ms => 300000,
         max_active_runs => 64,
         max_active_pulls => 4,
-        max_agents => 16,
         pull_idle_timeout_ms => 60000,
         data_dir => undefined,
         default_model => undefined,
@@ -29,17 +28,6 @@ defaults() ->
         hf_token => undefined,
         hf_base_url => <<"https://huggingface.co">>,
         ollama_base_url => <<"https://registry.ollama.ai">>,
-        %% MCP: servers whose tools agent sessions may use, and the opt-in
-        %% endpoint exposing the release to MCP clients.
-        mcp_servers => [],
-        mcp_timeout_ms => 60000,
-        mcp_endpoint => false,
-        %% Compaction: above this fraction of the model's context a
-        %% transcript is compacted before the next turn (`false' never);
-        %% the recent messages kept verbatim; the summary's length.
-        compact_threshold => 0.75,
-        compact_keep_messages => 6,
-        compact_summary_tokens => 512,
         %% Sequences a model serves at once (its `parallel' load option
         %% overrides it), sharing one KV pool of `n_ctx' when `kv_unified'.
         default_parallel => 4,
@@ -88,7 +76,7 @@ check_http(_) ->
 
 check_role(#{role := rank, http := undefined}, _) ->
     {error, {invalid_config, role, rank_requires_http}};
-check_role(#{role := rank, models := [], mcp_endpoint := false}, {ok, C}) when is_map(C) ->
+check_role(#{role := rank, models := []}, {ok, C}) when is_map(C) ->
     ok;
 check_role(#{role := rank}, _) ->
     {error, {invalid_config, role, rank_requires_tp_rank_and_no_serving_models}};
@@ -115,20 +103,12 @@ valid(http, V) ->
     valid_http(V);
 valid(api_keys, V) ->
     is_list(V) andalso lists:all(fun is_name/1, V);
-valid(K, V) when K =:= allow_unauthenticated; K =:= mcp_endpoint; K =:= kv_unified ->
+valid(K, V) when K =:= allow_unauthenticated; K =:= kv_unified ->
     is_boolean(V);
-valid(mcp_servers, V) ->
-    is_list(V) andalso lists:all(fun valid_mcp/1, V) andalso unique_names(V);
-valid(compact_threshold, V) ->
-    valid_fraction(V);
 valid(default_parallel, V) ->
     is_integer(V) andalso V >= 1 andalso V =< 64;
 valid(_, V) ->
     is_integer(V) andalso V > 0.
-
-%% A fraction of the context, or `false' for never.
-valid_fraction(false) -> true;
-valid_fraction(V) -> is_number(V) andalso V > 0 andalso V =< 1.
 
 valid_http(undefined) ->
     true;
@@ -137,48 +117,6 @@ valid_http(#{port := P} = H) ->
         valid_ip(maps:get(ip, H, {127, 0, 0, 1}));
 valid_http(_) ->
     false.
-
-%% An MCP server: a name (letters, digits, `_', `-') and a transport,
-%% with every optional field checked too (and no unknown key): a bad
-%% value is refused at startup, never found by a crash later.
-valid_mcp(#{name := N, transport := stdio, command := C} = S) ->
-    only_keys(S, [name, transport, command, args, env, policy]) andalso
-        mcp_name(N) andalso is_path(C) andalso mcp_policy(S) andalso
-        optional(S, args, fun(L) -> is_list(L) andalso lists:all(fun is_text/1, L) end) andalso
-        optional(S, env, fun(L) -> is_list(L) andalso lists:all(fun env_pair/1, L) end);
-valid_mcp(#{name := N, transport := http, url := U} = S) ->
-    only_keys(S, [name, transport, url, token, headers, policy]) andalso
-        mcp_name(N) andalso is_url(U) andalso mcp_policy(S) andalso
-        optional(S, token, fun is_name/1) andalso
-        optional(S, headers, fun(L) -> is_list(L) andalso lists:all(fun header/1, L) end);
-valid_mcp(_) ->
-    false.
-
-only_keys(M, Keys) -> maps:keys(maps:without(Keys, M)) =:= [].
-
-optional(M, K, Check) ->
-    case M of
-        #{K := V} -> Check(V);
-        _ -> true
-    end.
-
-is_text(V) -> is_binary(V) orelse (is_list(V) andalso io_lib:printable_unicode_list(V)).
-
-env_pair({K, false}) -> is_name(K);
-env_pair({K, V}) -> is_name(K) andalso is_text(V);
-env_pair(_) -> false.
-
-header({K, V}) -> is_name(K) andalso is_text(V);
-header(_) -> false.
-
-mcp_name(N) ->
-    is_name(N) andalso re:run(unicode:characters_to_binary(N), <<"^[A-Za-z0-9_-]+$">>) =/= nomatch.
-
-mcp_policy(S) -> lists:member(maps:get(policy, S, ask), [auto, ask, deny]).
-
-unique_names(Servers) ->
-    Names = [unicode:characters_to_binary(N) || #{name := N} <- Servers],
-    length(Names) =:= length(lists:usort(Names)).
 
 %% A model registered at boot: `#{name, path}' plus load options.
 valid_model(#{name := N, path := P} = Entry) ->

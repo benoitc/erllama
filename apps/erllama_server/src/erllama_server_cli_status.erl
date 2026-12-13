@@ -18,8 +18,6 @@ format_status(S) ->
         pressure(maps:get(pressure, S, undefined)),
         section("models", [model_line(M) || M <- maps:get(models, S, [])], "none loaded"),
         runs_line(maps:get(runs, S, #{})),
-        section("agents", [agent_line(A) || A <- maps:get(agents, S, [])], "none running"),
-        section("mcp", [mcp_line(M) || M <- maps:get(mcp, S, [])], "no server configured"),
         cache_line(maps:get(cache, S, #{})),
         section("failures", [failure_line(F) || F <- maps:get(failures, S, [])], "none")
     ].
@@ -67,29 +65,6 @@ phase_text(waiting) -> "waiting for a sequence";
 phase_text(loading) -> "loading the model";
 phase_text(P) -> atom_to_list(P).
 
-agent_line(#{run_id := Id, state := State, conversation_id := Conv} = A) ->
-    Extra = [
-        T
-     || {K, Fmt} <- [
-            {approvals, "~b approval(s) pending"},
-            {tools, "~b tool call(s) running"},
-            {jobs, "~b background job(s)"},
-            {queued, "~b message(s) queued"}
-        ],
-        N <- [maps:get(K, A, 0)],
-        N > 0,
-        T <- [io_lib:format(Fmt, [N])]
-    ],
-    io_lib:format("~ts  ~p  ~ts~s", [Id, State, Conv, [[", ", E] || E <- Extra]]).
-
-mcp_line(#{name := N, status := ready} = M) ->
-    io_lib:format("~ts  ready, ~b tool(s)", [N, maps:get(tools, M, 0)]);
-mcp_line(#{name := N, status := Status} = M) ->
-    case maps:get(error, M, undefined) of
-        undefined -> io_lib:format("~ts  ~p", [N, Status]);
-        E -> io_lib:format("~ts  ~p: ~0tP", [N, Status, E, 8])
-    end.
-
 cache_line(C) when map_size(C) =:= 0 ->
     "";
 cache_line(C) ->
@@ -116,62 +91,16 @@ clock(Ms) ->
     io_lib:format("~2..0b:~2..0b:~2..0b", [H, Mi, Se]).
 
 -spec format_inspect(map()) -> iodata().
-format_inspect(#{kind := agent} = A) ->
-    [
-        common(A),
-        line("state", maps:get(state, A, undefined)),
-        line("workspace", maps:get(workspace, A, undefined)),
-        turn(maps:get(turn, A, undefined), maps:get(budgets, A, #{})),
-        line("latest turn", seq_text(maps:get(turn_seq, A, undefined))),
-        list("approvals", [approval(P) || P <- maps:get(approvals, A, [])]),
-        list("tools", [
-            io_lib:format("~ts ~ts (~p)", [N, Id, St])
-         || #{call_id := Id, name := N, status := St} <- maps:get(tools, A, [])
-        ]),
-        list("jobs", [
-            io_lib:format("~ts ~s", [J, running_text(R)])
-         || #{job_id := J, running := R} <- maps:get(jobs, A, [])
-        ]),
-        line("queued", maps:get(queued, A, 0))
-    ];
 format_inspect(R) ->
-    [common(R), line("phase", maps:get(phase, R, undefined))].
-
-common(R) ->
     [
         line("id", maps:get(run_id, R, undefined)),
         line("kind", maps:get(kind, R, undefined)),
         line("status", maps:get(status, R, undefined)),
         line("model", maps:get(model, R, undefined)),
-        line("conversation", maps:get(conversation_id, R, undefined)),
         line("started", started(maps:get(started_at, R, undefined))),
+        line("phase", maps:get(phase, R, undefined)),
         line("next event", maps:get(next_seq, R, undefined))
     ].
-
-turn(undefined, _Budgets) ->
-    line("turn", "none running");
-turn(#{rounds := R, tokens := T, ms_left := Left}, B) ->
-    line(
-        "turn",
-        io_lib:format("~b of ~p rounds, ~b of ~p tokens, ~bs left", [
-            R, maps:get(max_rounds, B, '-'), T, maps:get(max_tokens, B, '-'), Left div 1000
-        ])
-    ).
-
-approval(#{call_id := Id, name := N, arguments := Args}) ->
-    Text = iolist_to_binary(json:encode(Args)),
-    Short =
-        case byte_size(Text) > 120 of
-            true -> <<(binary:part(Text, 0, 120))/binary, "...">>;
-            false -> Text
-        end,
-    io_lib:format("~ts ~ts ~ts", [N, Id, Short]).
-
-seq_text(undefined) -> "-";
-seq_text(Seq) -> io_lib:format("from event ~b (erllama attach ID --from ~b)", [Seq, Seq]).
-
-running_text(true) -> "running";
-running_text(false) -> "ended".
 
 started(undefined) -> undefined;
 started(Ms) -> clock(Ms).
@@ -182,8 +111,3 @@ line(Label, V) when is_binary(V); is_list(V) ->
     io_lib:format("~-13s ~ts~n", [Label, V]);
 line(Label, V) ->
     io_lib:format("~-13s ~p~n", [Label, V]).
-
-list(Label, []) ->
-    line(Label, "none");
-list(Label, Items) ->
-    [io_lib:format("~-13s~n", [Label]), indented(Items)].

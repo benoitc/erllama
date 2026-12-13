@@ -13,14 +13,8 @@
 start_link() ->
     supervisor:start_link({local, ?SERVER}, ?MODULE, []).
 
-%% rest_for_one, in dependency order: the failure log first (every
-%% other child records into it), the registry, then the loaded models
-%% (holders are runs), the job table and the conversation store (they
-%% hold the pids and locks of the jobs), then the jobs. When one
-%% restarts, everything after it restarts too, so nothing points at a
-%% stale process. The MCP clients come after the agent sessions, so a
-%% restart of theirs never stops a session. The HTTP listener comes
-%% last: it only takes requests once everything it calls is up.
+%% With rest_for_one, restarting the job table also stops its jobs.
+%% Start the listener last so every service it calls is available.
 init([]) ->
     SupFlags = #{strategy => rest_for_one, intensity => 5, period => 30},
     Children =
@@ -38,12 +32,9 @@ serving_children() ->
             worker(erllama_server_registry),
             worker(erllama_server_models),
             worker(erllama_server_runs),
-            worker(erllama_server_convs),
             worker(erllama_server_responses),
             supervisor(erllama_server_run_sup),
-            supervisor(erllama_server_pull_sup),
-            supervisor(erllama_server_agent_sup),
-            worker(erllama_server_mcp)
+            supervisor(erllama_server_pull_sup)
         ] ++ erllama_server_group_boot:loaders(Models) ++ [worker(erllama_server_http)].
 
 supervisor(Mod) ->

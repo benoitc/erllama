@@ -214,7 +214,7 @@ responses_items_test() ->
         <<"text">> => #{<<"format">> => #{<<"type">> => <<"json_object">>}},
         <<"max_output_tokens">> => 30
     },
-    {ok, #{messages := Msgs, opts := Opts, conversation_id := none}, #{store := false}} = erllama_server_openai_responses:request(
+    {ok, #{messages := Msgs, opts := Opts}, #{store := false}} = erllama_server_openai_responses:request(
         Body
     ),
     ?assertEqual([<<"system">>, <<"system">>, <<"user">>, <<"assistant">>, <<"tool">>], [

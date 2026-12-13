@@ -6,7 +6,7 @@
 #   2. Use it from a throwaway consumer project (_checkouts), compile
 #      the NIF there and run a test that starts erllama, calls the NIF
 #      and runs a completion on the stub backend.
-#   3. Fail if the consumer pulled in livery or barrel_mcp.
+#   3. Fail if the consumer pulled in livery or instrument.
 #
 # Run from the repository root. Needs the same toolchain as the build
 # (OTP 28, rebar3, CMake, a C/C++ compiler).
@@ -59,7 +59,7 @@ EOF
 cd "$WORK"
 rebar3 eunit
 
-for dep in livery barrel_mcp; do
+for dep in livery instrument; do
     if [ -e "_build/default/lib/$dep" ] || [ -e "_build/test/lib/$dep" ]; then
         echo "FAIL: the erllama package pulled in $dep" >&2
         exit 1

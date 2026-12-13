@@ -6,10 +6,9 @@ of two ways:
 - as a **library** (the Hex package `erllama`): your OTP application
   loads a model, streams tokens as messages to its own processes, and
   supervises inference like any other work;
-- as **erllama_server**, a release that keeps running: it owns the
-  models, conversations, runs and agent sessions, and the `erllama`
-  CLI, HTTP clients (OpenAI, Anthropic, Ollama) and other Erlang nodes
-  share them. Clients can leave and come back; the work goes on.
+- as **erllama_server**, an inference daemon that manages models,
+  tensor-parallel rank groups and runs. The `erllama` CLI, HTTP clients
+  (OpenAI, Anthropic, Ollama) and other Erlang nodes share the models.
 
 Both use the same engine: a model serves several requests at once in
 one batch, and an exact, tiered KV cache restores prefixes it has
@@ -27,8 +26,8 @@ already computed.
 your OTP application          CLI   HTTP clients   Erlang nodes
         |                       \        |         /
         |                  erllama_server (a release)
-        |                  conversations, runs, agent sessions,
-        |                  tools, MCP: one process each
+        |                  model registry, runs, downloads,
+        |                  rank groups, stored OpenAI responses
         |                            |
         +------------ erllama (the library) -------------+
                 one process per loaded model (a gen_statem),
@@ -46,12 +45,11 @@ your OTP application          CLI   HTTP clients   Erlang nodes
 |---|---|
 | Use erllama as a dependency (Hex package `erllama`) | [apps/erllama](apps/erllama/README.md), [examples/embedded_app](examples/embedded_app) |
 | Run the server release | [apps/erllama_server](apps/erllama_server/README.md) |
-| See the server at work: several clients, a slow tool, a restart | [the walkthrough](guides/server/demo.md) |
-| Drive server agents from editors (Zed, OpenCode...) over ACP | [ACP: `erllama acp`](guides/server/acp.md) |
+| Follow concurrent runs and cancel one | [The walkthrough](guides/server/demo.md) |
 | Call the server from Erlang | [examples/service_client](examples/service_client) |
 | Serve `wasi:nn` components of erlang_wasm from your models | [apps/erllama_wasi_nn](apps/erllama_wasi_nn/README.md), [the wasi-nn guide](guides/wasi-nn.md) |
 | Read the library guides | [loading a model](guides/loading.md), [generating text](guides/generation.md), [sessions](guides/sessions.md), [caching](guides/caching.md), [configuration](guides/configuration.md), [tensor parallelism](guides/tensor-parallel.md), [troubleshooting](guides/troubleshooting.md) |
-| Read the server guides | [CLI](guides/server/rpc.md), [models](guides/server/models.md), [HTTP APIs](guides/server/http.md), [conversations](guides/server/conversations.md), [agent sessions](guides/server/agent.md), [MCP](guides/server/mcp.md), [operations](guides/server/operations.md), [ACP](guides/server/acp.md) |
+| Read the server guides | [CLI](guides/server/rpc.md), [models](guides/server/models.md), [HTTP APIs](guides/server/http.md), [tensor parallelism](guides/server/tensor-parallel.md), [operations](guides/server/operations.md) |
 | Understand how the code fits together | [internals/overview.md](internals/overview.md), then the design records it links |
 | Contribute | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | See what is planned | [ROADMAP.md](ROADMAP.md) |

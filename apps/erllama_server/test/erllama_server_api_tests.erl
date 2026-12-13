@@ -7,7 +7,7 @@
 
 hello_accepts_own_version_test() ->
     {ok, #{api := V}} = erllama_server_api:hello(?ERLLAMA_SERVER_API_VSN),
-    ?assertEqual(?ERLLAMA_SERVER_API_VSN, V),
+    ?assertEqual(2, V),
     ?assertEqual(V, erllama_server_api:api_version()).
 
 hello_refuses_other_versions_test() ->
@@ -19,7 +19,7 @@ hello_refuses_other_versions_test() ->
 start_run_needs_a_map_test() ->
     ?assertEqual({error, invalid_spec}, erllama_server_api:start_run(prompt)).
 
-server_controlled_options_are_refused_test() ->
+invalid_and_server_controlled_options_are_refused_test() ->
     [
         ?assertEqual(
             {error, {invalid_option, K}},
@@ -83,64 +83,63 @@ bad_config_fails_the_start_test() ->
         application:unset_env(erllama_server, run_buffer_events)
     end.
 
-conversations_test_() ->
-    {setup,
-        fun() ->
-            %% Conversations are persisted: keep them in a scratch directory,
-            %% never in the user's data directory.
-            Dir = filename:join([
-                os:getenv("TMPDIR", "/tmp"),
-                "erllama_api_tests",
-                os:getpid() ++ "-" ++ integer_to_list(erlang:unique_integer([positive]))
-            ]),
-            ok = application:set_env(erllama_server, data_dir, Dir),
-            {ok, Pid} = gen_server:start(
-                {local, erllama_server_convs}, erllama_server_convs, [], []
-            ),
-            {Pid, Dir}
-        end,
-        fun({Pid, Dir}) ->
-            gen_server:stop(Pid),
-            application:unset_env(erllama_server, data_dir),
-            file:del_dir_r(Dir)
-        end,
-        [
-            fun one_run_at_a_time/0,
-            fun turn_records_messages_and_parent_key/0,
-            fun parent_key_is_per_model/0,
-            fun release_only_frees_the_owner/0
-        ]}.
-
-one_run_at_a_time() ->
-    {ok, #{id := C}} = erllama_server_convs:begin_run(undefined, m, <<"r1">>),
-    ?assertEqual({error, conversation_busy}, erllama_server_convs:begin_run(C, m, <<"r2">>)),
-    ok = erllama_server_convs:release(C, <<"r1">>),
-    ?assertMatch({ok, _}, erllama_server_convs:begin_run(C, m, <<"r2">>)).
-
-turn_records_messages_and_parent_key() ->
-    {ok, #{id := C, messages := [], parent_key := undefined}} =
-        erllama_server_convs:begin_run(<<"conv_t">>, m, <<"r1">>),
-    Turn = [
-        #{role => <<"user">>, content => <<"hi">>}, #{role => <<"assistant">>, content => <<"yo">>}
-    ],
-    ok = erllama_server_convs:end_run(C, <<"r1">>, Turn, <<"key1">>),
-    ?assertMatch(
-        {ok, #{messages := Turn, parent_key := <<"key1">>}},
-        erllama_server_convs:begin_run(C, m, <<"r2">>)
-    ).
-
-parent_key_is_per_model() ->
-    {ok, #{id := C}} = erllama_server_convs:begin_run(<<"conv_m">>, m, <<"r1">>),
-    ok = erllama_server_convs:end_run(C, <<"r1">>, [], <<"key1">>),
-    ?assertMatch(
-        {ok, #{parent_key := undefined}}, erllama_server_convs:begin_run(C, other, <<"r2">>)
-    ).
-
-release_only_frees_the_owner() ->
-    {ok, #{id := C}} = erllama_server_convs:begin_run(<<"conv_o">>, m, <<"r1">>),
-    ok = erllama_server_convs:release(C, <<"someone_else">>),
-    ?assertEqual({error, conversation_busy}, erllama_server_convs:begin_run(C, m, <<"r2">>)),
-    ok = erllama_server_convs:end_run(
-        C, <<"someone_else">>, [#{role => <<"user">>, content => <<"x">>}], k
+responses_survive_restart_test() ->
+    Dir = filename:join(
+        os:getenv("TMPDIR", "/tmp"), "erllama-" ++ binary_to_list(erllama_server_ids:run())
     ),
-    ?assertMatch({ok, #{messages := []}}, erllama_server_convs:get(C)).
+    Store = erllama_server_responses,
+    Id = <<"resp_a">>,
+    Obj = #{<<"id">> => Id, <<"metadata">> => #{<<"name">> => <<"example">>}},
+    Key = crypto:strong_rand_bytes(32),
+    Parts = [#{type => text, text => <<"describe">>}, #{type => image, data => <<255, 0, 254>>}],
+    Call = #{
+        type => <<"function">>,
+        id => <<"call_1">>,
+        function => #{
+            name => <<"lookup">>, arguments => <<"{}">>
+        }
+    },
+    Messages = [
+        #{role => <<"user">>, content => Parts},
+        #{role => <<"assistant">>, content => null, tool_calls => [Call]},
+        #{role => <<"tool">>, tool_call_id => <<"call_1">>, content => <<"ok">>},
+        #{role => <<"assistant">>, content => <<"done">>}
+    ],
+    ok = application:set_env(erllama_server, data_dir, Dir),
+    try
+        {ok, _} = Store:start_link(),
+        ok = Store:put(Id, Obj, Messages, Key),
+        ok = Store:put(<<"resp_b">>, #{}, [], undefined),
+        Read = fun(File) ->
+            {ok, Bytes} = file:read_file(filename:join([Dir, "responses", File])),
+            json:decode(Bytes)
+        end,
+        #{<<"messages">> := [_, _, _, _], <<"cache_key">> := Encoded} = Read("resp_a.json"),
+        ?assertEqual(base64:encode(Key), Encoded),
+        ?assertMatch(#{<<"cache_key">> := null}, Read("resp_b.json")),
+        ok = gen_server:stop(Store),
+        {ok, _} = Store:start_link(),
+        ?assertEqual({ok, Obj}, Store:get(Id)),
+        ?assertEqual({ok, Messages, Key}, Store:continue(Id)),
+        ?assertEqual({ok, [], undefined}, Store:continue(<<"resp_b">>)),
+        {ok, Spec, #{store := false}} = erllama_server_openai_responses:request(#{
+            <<"previous_response_id">> => Id, <<"input">> => <<"more">>, <<"store">> => false
+        }),
+        ?assertEqual(
+            Messages ++ [#{role => <<"user">>, content => <<"more">>}], maps:get(messages, Spec)
+        ),
+        ?assertEqual(#{parent_key => Key}, maps:get(opts, Spec)),
+        ?assertEqual(ok, erllama_server_generate:check_opts(maps:get(opts, Spec))),
+        ok = Store:delete(Id),
+        ok = gen_server:stop(Store),
+        {ok, _} = Store:start_link(),
+        ?assertEqual({error, not_found}, Store:continue(Id)),
+        ?assertEqual({error, not_found}, Store:get(Id))
+    after
+        case whereis(Store) of
+            undefined -> ok;
+            Pid -> gen_server:stop(Pid)
+        end,
+        application:unset_env(erllama_server, data_dir),
+        file:del_dir_r(Dir)
+    end.

@@ -106,7 +106,7 @@ authenticated listener.
 |---|---|
 | `model`, `messages` | supported; roles `system`, `user`, `assistant`, `tool` |
 | message `content` | a string, or parts: `text`, `image_url` with a base64 `data:` URL, `input_audio` (base64) |
-| `tool_calls` (assistant), `tool_call_id`, `name` | supported, kept across turns |
+| `tool_calls` (assistant), `tool_call_id`, `name` | supported in the supplied history |
 | `tools` | function tools only |
 | `tool_choice` | `auto`, `none`, `required`, or a named function (only that tool is offered, and a call is required) |
 | `parallel_tool_calls` | supported |
@@ -161,8 +161,8 @@ evaluated whole and do not reuse the KV cache.
 |---|---|
 | `input` | a string, or items: messages (roles `user`, `assistant`, `system`, `developer`; parts `input_text`, `output_text`, `input_image` as a base64 `data:` URL), `function_call`, `function_call_output`; `reasoning` items are skipped |
 | `instructions` | added as a system message to this turn |
-| `previous_response_id` | continues that response's conversation, with its history and KV cache warmth |
-| `store` | default `true`: the response can be read back and continued; `false` without `previous_response_id` is stateless |
+| `previous_response_id` | prepends the stored history and reuses the saved KV key when available |
+| `store` | default `true`: the response can be read back and continued. `false` skips saving this response even when continuing an earlier one |
 | `tools`, `tool_choice`, `parallel_tool_calls` | function tools; `auto`, `none`, `required`, or a named function |
 | `text.format` | `text`, `json_object`, `json_schema` |
 | `reasoning.effort` | `none` turns thinking off; any other value turns it on |
@@ -187,8 +187,11 @@ run had stopped. Continuing a cancelled response with
 cancelled turn's input and partial reply are not added to the
 conversation. With `store: false` nothing is kept.
 
-Stored responses are written under `data_dir/responses` and are loaded
-again when the release starts.
+Each file in `<data_dir>/responses/<id>.json` holds the response,
+its full message history and an optional cache key. The server loads
+these snapshots on startup. Branches are independent, so deleting a
+parent leaves its stored descendants available. Clients execute any
+requested functions and submit the outputs as `function_call_output` items.
 
 ## Anthropic Messages
 
@@ -277,10 +280,9 @@ own shape:
 | `GET /rank` | on a rank node, its local identity, state and reason |
 | `GET /status` | HTTP API version, ordinary server status and rank groups as JSON |
 
-The serving node reports `api: 2` in `/status`. You can read the same
-model, run, cache and failure fields as in API 1. The CLI uses its existing
-RPC version. The new `groups` array has one entry per grouped model and is
-empty on a standalone server.
+The serving node reports `api: 3` in `/status`. Version 3 removes the
+`agents` and `mcp` fields. The `groups` array has one entry per grouped
+model and is empty on a standalone server. The CLI uses RPC version 2.
 
 | Group field | Meaning |
 |---|---|

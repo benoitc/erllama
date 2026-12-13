@@ -208,20 +208,6 @@ Follow [apps/erllama/UPDATE_LLAMA.md](apps/erllama/UPDATE_LLAMA.md).
 3. Test it in `erllama_server_http_SUITE` and
    `erllama_server_protocols_tests`; list it in `guides/server/http.md`.
 
-### Add an agent tool
-
-1. Add its spec to `specs/0` in `erllama_server_tools.erl` with
-   `tool(Class, Name, Description, Properties, Required)`: `Class` is
-   `read` or `write`. A tool that changes the workspace or runs a
-   command is `write`: it asks for approval by default and never runs
-   alongside other calls.
-2. Dispatch it in `execute/3`; resolve every path with
-   [`erllama_server_workspace:resolve/2`][server-workspace-src].
-3. Test it in `erllama_server_tools_tests`, and the loop in
-   `erllama_server_agent_SUITE`, which scripts the model with
-   `erllama_server_agent_script` through the application env key
-   `agent_generator`.
-
 ### Add a CLI command
 
 1. Add a clause to `command/1` in `erllama_server_cli.erl` and its line
@@ -233,16 +219,5 @@ Follow [apps/erllama/UPDATE_LLAMA.md](apps/erllama/UPDATE_LLAMA.md).
    `erllama_server_rpc_SUITE`, `leaked/1` fails if the client node
    loaded an erllama module.
 
-### Add an MCP integration
-
-1. Client side: `erllama_server_mcp` (connections, catalog, calls) and
-   `erllama_server_agent_policy` (what a session offers and asks);
-   configuration in `valid_mcp/1` of `erllama_server_config`.
-2. Server side (the `/mcp` endpoint): `register_tools/0` in
-   `erllama_server_mcp_endpoint`.
-3. Test with `erllama_server_mcp_SUITE` (real servers over Streamable
-   HTTP and stdio) and `erllama_server_mcp_tests`.
-
 [nif-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama/src/erllama_nif.erl
 [server-client-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama_server/src/erllama_server_client.erl
-[server-workspace-src]: https://github.com/benoitc/erllama/blob/main/apps/erllama_server/src/erllama_server_workspace.erl

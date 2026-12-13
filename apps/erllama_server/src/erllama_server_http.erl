@@ -7,8 +7,7 @@
 %% present (`#{port => 8080}', on 127.0.0.1 unless `ip' says otherwise).
 %% Every request goes through one middleware stack (request ids, access
 %% log, API keys, body size, concurrency limit, metrics, crash
-%% handling) and then to the adapter of its protocol, or to the MCP
-%% endpoint when `mcp_endpoint' is on.
+%% handling) and then to the adapter of its protocol.
 
 -export([start_link/0, port/0, routes/0, middleware/0]).
 
@@ -44,17 +43,7 @@ service_routes() ->
                 {<<"GET">>, <<"/rank">>, {erllama_server_http_ops, rank}}
             ];
         serving ->
-            routes() ++ mcp_routes()
-    end.
-
-%% The MCP endpoint, when `mcp_endpoint' turns it on.
-mcp_routes() ->
-    case erllama_server_config:get(mcp_endpoint) of
-        true ->
-            ok = erllama_server_mcp_endpoint:register_tools(),
-            erllama_server_mcp_endpoint:routes();
-        false ->
-            []
+            routes()
     end.
 
 %% `ERLLAMA_HTTP_PORT' overrides the configured port.

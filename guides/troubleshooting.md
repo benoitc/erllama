@@ -121,7 +121,7 @@ With the `erllama_server` release, start from the status page:
 ```bash
 R=_build/prod/rel/erllama_server
 $R/bin/erllama status              # models, runs, cache counters, recent failures
-$R/bin/erllama inspect RUN_OR_ID   # one run or agent session in detail
+$R/bin/erllama inspect JOB_ID      # one run or download in detail
 $R/bin/erllama attach RUN --from 0 # replay a run's events from the start
 ```
 

@@ -6,7 +6,7 @@
 %% What every HTTP adapter shares: reading a JSON body, the error shape
 %% of each protocol, and driving a run from a request handler.
 %%
-%% An HTTP request is a run without a conversation. The handler process
+%% An HTTP request is a stateless run. The handler process
 %% subscribes to the run's events, acks them, and cancels the run as
 %% soon as the client goes away (Livery's `{livery_disconnect, _, _}'
 %% message, or a write that fails), so ordinary HTTP inference never
@@ -153,12 +153,12 @@ to_bin(T) -> iolist_to_binary(io_lib:format("~0p", [T])).
 %% Runs
 %% -----------------------------------------------------------------------------
 
-%% Start a stateless run (no conversation).
+%% Start a stateless run.
 -spec start_run(map(), protocol()) -> {ok, binary()} | {error, livery_resp:resp()}.
 start_run(Spec, Proto) ->
     case check_media(Spec) of
         ok ->
-            case erllama_server_api:start_run(Spec#{conversation_id => none}) of
+            case erllama_server_api:start_run(Spec) of
                 {ok, #{run_id := Run}} -> {ok, Run};
                 {error, Reason} -> {error, api_error(Proto, Reason)}
             end;

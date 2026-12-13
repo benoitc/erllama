@@ -263,7 +263,7 @@ second_request_is_not_queued(Config) ->
     Long = run(M, #{opts => #{response_tokens => 2000}}),
     ok = wait(fun() -> lists:member(token, events(Long)) end),
     T0 = erlang:monotonic_time(millisecond),
-    Short = run(M, #{conversation_id => none, opts => #{response_tokens => 3}}),
+    Short = run(M, #{opts => #{response_tokens => 3}}),
     Done = wait_short(Short, 5000),
     Waited = erlang:monotonic_time(millisecond) - T0,
     ct:log("the short request took ~b ms (~p)", [Waited, Done]),
@@ -278,7 +278,7 @@ waiting_run_answers_and_cancels(Config) ->
     M = add_model(Config, <<"single">>, #{step_delay_ms => 20, parallel => 1}),
     Long = run(M, #{opts => #{response_tokens => 2000}}),
     ok = wait(fun() -> lists:member(token, events(Long)) end),
-    Waiting = run(M, #{conversation_id => none, opts => #{response_tokens => 3}}),
+    Waiting = run(M, #{opts => #{response_tokens => 3}}),
     ok = wait(fun() ->
         case erllama_server_api:run(Waiting) of
             {ok, #{status := running, phase := waiting}} -> true;

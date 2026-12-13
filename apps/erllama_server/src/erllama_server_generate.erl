@@ -4,9 +4,7 @@
 -module(erllama_server_generate).
 -moduledoc false.
 %% Turns a request (chat messages or a raw prompt) into an erllama
-%% stream and the final text into a result. Shared by every front end
-%% (RPC runs now, the HTTP adapters later) so they all render, sample
-%% and parse the same way.
+%% stream and the final text into a result for RPC and HTTP callers.
 %%
 %% Chat goes through llama.cpp's template engine (`erllama:chat_apply'),
 %% which also yields the output parser and the sampler constraints for
@@ -55,8 +53,7 @@
 -opaque stream_parser() :: #sp{}.
 -export_type([stream_parser/0, delta/0]).
 
-%% The options a client may pass. Keys the server controls
-%% (`parent_key', `session_id', `to', middleware) are not among them.
+%% Registry defaults exclude per-request cache keys.
 -spec option_keys() -> [atom()].
 option_keys() -> ?CHAT_KEYS ++ ?REQUEST_KEYS.
 
@@ -65,6 +62,8 @@ option_keys() -> ?CHAT_KEYS ++ ?REQUEST_KEYS.
 %% constraint, so a caller `grammar' or `json_schema' would fight it.
 -spec check_opts(map()) ->
     ok | {error, {invalid_option, term()} | {invalid_option, atom(), term()}}.
+check_opts(#{parent_key := <<_:256>>} = Opts) ->
+    check_opts(maps:remove(parent_key, Opts));
 check_opts(Opts) when is_map(Opts) ->
     case [K || K <- maps:keys(Opts), not lists:member(K, option_keys())] of
         [] -> check_conflicts(Opts);
@@ -86,8 +85,7 @@ check_conflicts(Opts) ->
     end.
 
 %% Start streaming `Input' on `Model'; events go to `To' as
-%% `{erllama, Ref, Event}'. `Extra' carries server-side request keys
-%% such as `parent_key'.
+%% `{erllama, Ref, Event}'.
 -spec start(erllama:model(), input(), map(), pid()) ->
     {ok, reference(), parser()} | {error, term()}.
 start(Model, {prompt, Prompt}, Opts, To) when is_binary(Prompt) ->
@@ -368,7 +366,6 @@ arguments_json(_) ->
 call_id(Id) when is_binary(Id), Id =/= <<>> -> Id;
 call_id(_) -> erllama_server_ids:tool_call().
 
-%% The assistant message a finished turn adds to its conversation.
 -spec reply_message(map()) -> map().
 reply_message(#{content := Content, tool_calls := []}) ->
     #{role => <<"assistant">>, content => Content};

@@ -3,7 +3,7 @@
 This page records why erllama_server is shaped the way it is: the
 decisions a change to the release must keep, or revisit on purpose.
 You need it before you change the supervision tree, the service API,
-how jobs reach the library, how tools run, or what the release writes
+how jobs reach the library or what the release writes
 to disk. For an overview, see the
 [server README](https://github.com/benoitc/erllama/blob/main/apps/erllama_server/README.md).
 To run the release, follow the [installation guide](../guides/server/install.md)
@@ -18,9 +18,8 @@ process for model access, runs, embeddings and token counts.
 - A client calls `hello/1` first with the API version it speaks; any
   other version is refused with `{error, {incompatible_api, _}}`.
 - Every function answers `ok`, `{ok, Value}` or `{error, Reason}`
-  (plus `{queued, N}` from `agent_send/2` and `agent_prompt/4`). Called
-  with the right argument types it does not raise, so a remote caller
-  can tell a refusal from a crash.
+  for valid argument types. A remote caller can distinguish a refusal
+  from a crash.
 - New behaviour gets an API function first; a front end never reaches
   past it into the job processes.
 
@@ -32,23 +31,18 @@ erllama_server_sup              rest_for_one
 ├── erllama_server_registry     the model registry
 ├── erllama_server_models       loaded models and their holders
 ├── erllama_server_runs         the job table and the run slots
-├── erllama_server_convs        conversations and their locks
 ├── erllama_server_responses    stored responses
 ├── erllama_server_run_sup      runs (temporary)
 ├── erllama_server_pull_sup     downloads (temporary)
-├── erllama_server_agent_sup    agent sessions (temporary)
-├── erllama_server_mcp          MCP clients
 └── erllama_server_http         the HTTP listener
 ```
 
 - Each child depends only on those before it. When one restarts,
   everything after it restarts too, so no table keeps pointing at a
-  stale pid or lock.
-- The MCP clients come after the agent sessions: a restart of theirs
-  never stops a session.
+  stale pid.
 - The HTTP listener comes last: it takes requests only once everything
   it calls is up.
-- Jobs are temporary: a crashed run, download or session is reported to
+- Jobs are temporary: a crashed run or download is reported to
   its subscribers by its exit, not restarted.
 
 ## A run is its stream's receiver
@@ -82,54 +76,23 @@ NIF or a cache module: `erllama_server_cli_tests` checks it in a
 fresh node, and `erllama_server_rpc_SUITE` (`leaked/1`) after every
 case.
 
-## Tools run only in agent sessions
+## Stateless runs and stored responses
 
-- HTTP requests never execute tools: a run parses tool calls and
-  streams them back to the client, which runs them.
-- Only an agent session runs tools, and only the native tools and the
-  tools of the MCP servers the release is configured with.
-- A tool's class (`read` or `write`) lives with its definition in
-  `erllama_server_tools`. Reads run together; a write waits for the
-  calls before it and holds back the ones after. A name with no
-  definition is treated as a write.
-- The agent's generator (one generation round) is read from the
-  application environment key `agent_generator`, a test hook for
-  scripted models. It is not part of the remote API: `agent_start/1`
-  keeps only `system` from the caller's spec.
+Each run takes a raw prompt or a complete list of messages. It returns
+text and parsed tool calls to the caller, which decides whether and how
+to execute them. The run process holds the result and a bounded ring of
+events for reattachment until `run_retention_ms` expires.
 
-## Shell commands own their process group
+Only the OpenAI Responses adapter handles `previous_response_id`. For
+a stored response it writes the public response object, the input
+messages including prior history, the assistant reply and the optional
+finish key to `<data_dir>/responses/<id>.json`. The file is synced
+before the snapshot becomes visible in ETS. Cache keys are base64 in
+JSON and binaries in memory. An absent key is JSON `null`.
 
-The emulator starts every port program as the leader of its own
-process group, so the `/bin/sh` of a command leads a group holding
-everything the command starts. A timeout, an interrupt or the end of
-the session sends TERM to the group, then KILL after a grace period.
-Commands do not rely on `set -m`: Linux `/bin/sh` turns job control
-off when it has no terminal.
-
-## MCP clients are linked
-
-One `barrel_mcp_client` per configured server, linked to
-`erllama_server_mcp`: when that process ends its clients end with it,
-so a restart never leaves a second copy of a stdio server running. Tool
-lists are fetched from a helper process, so the MCP process never waits
-on a server; a server that is down is retried with backoff and never
-blocks the release or a session.
-
-## What is written, and when
-
-- **Synced before visible.** Every conversation change is appended to
-  its log (`<data_dir>/conversations/<id>.jsonl`) with `sync` before it
-  is visible in memory. A torn last line is skipped on load.
-- **Tool intent before the call, outcome after.** A session records a
-  call's intent before it runs and its outcome before it generates
-  again. After a stop or a crash, a call with an outcome gets that
-  outcome; a call with only an intent is marked unresolved; a call with
-  neither is marked not run. Unresolved calls are listed on the
-  conversation and never run again.
-- **Nothing about conversations goes into the KV cache.** The finish
-  key of the last turn is persisted with its model and passed as
-  `parent_key` on the next turn on that model: warm when the cache
-  still holds it, a cold prefill of the transcript otherwise.
-- **Compaction cuts only at a user message**, so a tool call and its
-  result stay together. The compacted transcript is written as a
-  snapshot with no finish key: the next turn is a new exact prompt.
+A continuation prepends the saved messages and supplies the key as
+`parent_key` when available. Two requests can branch from the same
+snapshot. Deleting the parent leaves both children intact. A cancelled
+response retains its partial output for retrieval and uses the previous
+completed history and key for continuation. If the HTTP client leaves,
+a separate process waits for the terminal result and saves it.

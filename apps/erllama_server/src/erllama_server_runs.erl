@@ -7,7 +7,7 @@
 %% go to ETS directly; every write is made by this process, which also
 %% starts the job processes (so the `max_active_runs' check and the
 %% insert are one step) and monitors them: when a job exits, its row is
-%% deleted and any conversation it still held is released.
+%% deleted.
 %%
 %% It also hands out slots for inference work that is not a run (an
 %% embedding request): a slot counts against `max_active_runs' like a
@@ -32,11 +32,8 @@
 -define(TAB, ?MODULE).
 
 -type status() :: running | done | cancelled | error.
--type kind() :: run | pull | agent.
-%% Where a running job is: a run loads its model, may compact the
-%% conversation, waits for a free sequence, then generates. Other jobs
-%% stay `running'.
--type phase() :: running | loading | compacting | waiting | generating.
+-type kind() :: run | pull.
+-type phase() :: running | loading | waiting | generating.
 
 %% Monitor ref of each run process, to its run id; monitor ref of each
 %% slot holder, to its pid.
@@ -52,7 +49,7 @@ start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
 %% Start a job process for `Spec' (it carries run_id, the job's id,
-%% `kind' (default `run'), conversation_id and model; a download's
+%% `kind' (default `run'), and model; a download's
 %% model is its source). The job is registered before this returns.
 -spec start(map()) -> {ok, pid()} | {error, term()}.
 start(Spec) ->
@@ -97,14 +94,13 @@ active_count() ->
 
 -spec active_count(kind()) -> non_neg_integer().
 active_count(Kind) ->
-    ets:select_count(?TAB, [{{'_', '_', '_', '_', '_', running, Kind, '_'}, [], [true]}]).
+    ets:select_count(?TAB, [{{'_', '_', '_', '_', running, Kind, '_'}, [], [true]}]).
 
-to_map({RunId, Pid, ConvId, Model, StartedAt, Status, Kind, Phase}) ->
+to_map({RunId, Pid, Model, StartedAt, Status, Kind, Phase}) ->
     #{
         run_id => RunId,
         kind => Kind,
         pid => Pid,
-        conversation_id => ConvId,
         model => Model,
         started_at => StartedAt,
         status => Status,
@@ -142,10 +138,10 @@ handle_call(_Req, _From, S) ->
     {reply, {error, unknown_call}, S}.
 
 handle_cast({set_status, RunId, Status}, S) ->
-    _ = ets:update_element(?TAB, RunId, {6, Status}),
+    _ = ets:update_element(?TAB, RunId, {5, Status}),
     {noreply, S};
 handle_cast({set_phase, RunId, Phase}, S) ->
-    _ = ets:update_element(?TAB, RunId, {8, Phase}),
+    _ = ets:update_element(?TAB, RunId, {7, Phase}),
     {noreply, S};
 handle_cast(_Msg, S) ->
     {noreply, S}.
@@ -158,12 +154,6 @@ handle_info({'DOWN', Mon, process, _Pid, Reason}, #state{mons = Mons} = S) ->
     case maps:take(Mon, Mons) of
         {RunId, Mons1} ->
             ok = job_down(RunId, Reason),
-            case ets:lookup(?TAB, RunId) of
-                [{_, _, ConvId, _, _, _, _, _}] when ConvId =/= undefined ->
-                    release_conv(ConvId, RunId);
-                _ ->
-                    ok
-            end,
             true = ets:delete(?TAB, RunId),
             {noreply, S#state{mons = Mons1}};
         error ->
@@ -172,27 +162,13 @@ handle_info({'DOWN', Mon, process, _Pid, Reason}, #state{mons = Mons} = S) ->
 handle_info(_Msg, S) ->
     {noreply, S}.
 
-%% The conversation store may be restarting; the lock it held is gone
-%% with it then.
 %% A job process that crashed (not one that ended).
 job_down(_RunId, Reason) when Reason =:= normal; Reason =:= shutdown ->
     ok;
 job_down(_RunId, {shutdown, _}) ->
     ok;
 job_down(RunId, Reason) ->
-    Kind =
-        case ets:lookup(?TAB, RunId) of
-            [{_, _, _, _, _, _, agent, _}] -> agent_down;
-            _ -> run_failed
-        end,
-    erllama_server_failures:record(Kind, RunId, Reason).
-
-release_conv(ConvId, RunId) ->
-    try
-        erllama_server_convs:release(ConvId, RunId)
-    catch
-        exit:_ -> ok
-    end.
+    erllama_server_failures:record(run_failed, RunId, Reason).
 
 start_job(Sup, Kind, RunId, Spec, #state{mons = Mons} = S) ->
     case supervisor:start_child(Sup, [Spec]) of
@@ -200,7 +176,6 @@ start_job(Sup, Kind, RunId, Spec, #state{mons = Mons} = S) ->
             Row = {
                 RunId,
                 Pid,
-                maps:get(conversation_id, Spec, undefined),
                 maps:get(model, Spec),
                 erlang:system_time(millisecond),
                 running,
@@ -220,9 +195,7 @@ in_use(run, #state{slots = Slots}) -> active_count(run) + map_size(Slots);
 in_use(Kind, _S) -> active_count(Kind).
 
 job_sup(run) -> {erllama_server_run_sup, erllama_server_config:get(max_active_runs)};
-job_sup(pull) -> {erllama_server_pull_sup, erllama_server_config:get(max_active_pulls)};
-job_sup(agent) -> {erllama_server_agent_sup, erllama_server_config:get(max_agents)}.
+job_sup(pull) -> {erllama_server_pull_sup, erllama_server_config:get(max_active_pulls)}.
 
 too_many(run) -> too_many_runs;
-too_many(pull) -> too_many_pulls;
-too_many(agent) -> too_many_agents.
+too_many(pull) -> too_many_pulls.
