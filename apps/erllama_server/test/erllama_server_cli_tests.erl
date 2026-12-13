@@ -46,9 +46,7 @@ commands_do_not_load_erllama_test_() ->
         try
             {0, _} = peer:call(Peer, erllama_server_cli, run, [["--version"]]),
             {0, _} = peer:call(Peer, erllama_server_cli, run, [["help"]]),
-            %% `acp' with no release running fails cleanly (exit 1) and
-            %% still loads no inference module.
-            {1, _} = peer:call(Peer, erllama_server_cli, run, [["acp"]]),
+            {1, _} = peer:call(Peer, erllama_server_cli, run, [["status"]]),
             Loaded = [M || {M, _} <- peer:call(Peer, code, all_loaded, [])],
             ?assertNot(lists:member(erllama, Loaded)),
             ?assertNot(lists:member(erllama_nif, Loaded)),
@@ -57,6 +55,27 @@ commands_do_not_load_erllama_test_() ->
             peer:stop(Peer)
         end
     end}.
+
+removed_commands_are_usage_errors_test() ->
+    {0, Help} = out(erllama_server_cli:run(["help"])),
+    lists:foreach(
+        fun(Command) ->
+            ?assertMatch({2, _}, erllama_server_cli:run([Command])),
+            ?assertEqual(nomatch, binary:match(Help, list_to_binary("  " ++ Command ++ " ")))
+        end,
+        [
+            "chat",
+            "agent",
+            "agents",
+            "agent-stop",
+            "conv",
+            "conversation",
+            "conversations",
+            "acp",
+            "mcp"
+        ]
+    ),
+    ?assertMatch({2, _}, erllama_server_cli:run(["run", "m", "--conversation", "id", "hi"])).
 
 parse_opts_test() ->
     Spec = [{"--id", id, string}, {"--n-ctx", n_ctx, int}, {"--detach", detach, flag}],

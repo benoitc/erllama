@@ -7,7 +7,6 @@ outstanding and how it was validated:
   parallelism, drafting with a model's MTP head, and what was measured
   on which hardware;
 - [erllama_server](../apps/erllama_server/doc/features.md): the
-  service API, runs, models, the HTTP APIs, conversations, agent
-  sessions, MCP, the terminal, and shared serving.
+  service API, runs, model management, HTTP APIs and shared serving.
 
 What each release changes is in the CHANGELOG of each app.

@@ -16,7 +16,7 @@
 
 -include("erllama_server_api.hrl").
 
--export([connect/0, connect/1, call/3, follow/4, follow/5, release_node/0, client_name/1]).
+-export([connect/0, connect/1, call/3, follow/4, release_node/0, client_name/1]).
 
 -define(DEFAULT_NODE, "erllama_server@127.0.0.1").
 -define(DEFAULT_TIMEOUT, 10000).
@@ -86,28 +86,7 @@ timeout() ->
 %% the sequence all resume by reattaching from the next wanted event.
 -spec follow(node(), binary(), non_neg_integer(), sink()) -> {ok, map()} | {error, term()}.
 follow(Node, RunId, Cursor, Sink) ->
-    follow(Node, RunId, Cursor, Sink, fun terminal/1).
-
-%% Follow until `Stop(Event)' holds (an agent turn's end) or the job
-%% ends; detach when stopping early.
--spec follow(node(), binary(), non_neg_integer(), sink(), fun((map()) -> boolean())) ->
-    {ok, map()} | {error, term()}.
-follow(Node, RunId, Cursor, Sink, Stop) ->
-    W = #{
-        node => Node, run => RunId, sink => Sink, stop => fun(E) -> Stop(E) orelse terminal(E) end
-    },
-    case follow_from(W, Cursor, 0) of
-        {ok, E} = Done ->
-            case terminal(E) of
-                true ->
-                    ok;
-                false ->
-                    leave(Node, RunId)
-            end,
-            Done;
-        Other ->
-            Other
-    end.
+    follow_from(#{node => Node, run => RunId, sink => Sink}, Cursor, 0).
 
 follow_from(#{node := Node, run := RunId, sink := Sink} = W, Cursor, Tries) ->
     case call(Node, attach, [RunId, self(), Cursor]) of
@@ -136,20 +115,20 @@ backoff(Tries) -> min(5000, 100 bsl Tries).
 
 consume([], Next, _W) ->
     {next, Next};
-consume([#{seq := Seq} = E | Rest], Next, #{sink := Sink, stop := Stop} = W) when Seq >= Next ->
+consume([#{seq := Seq} = E | Rest], Next, #{sink := Sink} = W) when Seq >= Next ->
     _ = Sink(E),
-    case Stop(E) of
+    case terminal(E) of
         true -> {terminal, E};
         false -> consume(Rest, Seq + 1, W)
     end;
 consume([_ | Rest], Next, W) ->
     consume(Rest, Next, W).
 
-loop(#{run := RunId, pid := RunPid, mon := Mon, sink := Sink, stop := Stop} = W, Next, Unacked) ->
+loop(#{run := RunId, pid := RunPid, mon := Mon, sink := Sink} = W, Next, Unacked) ->
     receive
         {erllama_server_run, RunId, #{seq := Seq} = E} when Seq =:= Next ->
             _ = Sink(E),
-            case Stop(E) of
+            case terminal(E) of
                 true ->
                     erlang:demonitor(Mon, [flush]),
                     {ok, E};

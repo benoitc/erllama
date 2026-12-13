@@ -3,7 +3,7 @@
 An Erlang node that uses a running `erllama_server` release through its
 service API (`erllama_server_api`), over Erlang distribution: start a
 run, follow its events, inspect it, cancel it. The release owns the
-model, the conversation and the run; your node only starts work and
+model and the run; your node only starts work and
 reads events, so it can stop and another node can pick the run up
 where it is. Use it when an Erlang system shares one inference service
 instead of loading models itself.
@@ -62,13 +62,17 @@ release's other nodes.
 
 ## The protocol
 
+`service_client:connect/1` calls `erllama_server_api:hello(2)` after
+connecting to the node. A release using a different RPC version
+returns `{error, {incompatible_api, #{server => S, client => 2}}}`.
+
 | Call | Does |
 |---|---|
-| `erllama_server_api:start_run(Spec)` | starts a run: `model`, `messages` (a turn of `conversation_id`, created when absent) or `prompt`, `opts` |
+| `erllama_server_api:start_run(Spec)` | starts a run: `model`, `messages` (full history) or `prompt`, `opts` |
 | `erllama_server_api:attach(Run, Pid, Cursor)` | the events from `Cursor` on, the run's pid, its status; `Pid` then receives the live events |
 | `RunPid ! {ack, self(), Seq}` | flow control: a subscriber more than `subscriber_max_unacked` events behind is sent `{dropped, Next}` and attaches again |
 | `erllama_server_api:inspect(Run)` | the run's status, phase and next event sequence |
-| `erllama_server_api:cancel(Run)` | stops the run; the turn is not added to its conversation |
+| `erllama_server_api:cancel(Run)` | stops the run |
 | `erllama_server_api:status()` | what the release runs, waits for and recently failed |
 
 Events are `{erllama_server_run, RunId, #{seq, type, data}}`; a run
@@ -81,7 +85,7 @@ ends with `done`, `cancelled` or `error`. `attach` answers
   The model is a process of your node; you get tokens straight from it,
   and you decide its lifecycle. Use it when the model serves that
   application.
-- This example: the release owns models, conversations and runs, and
+- This example: the release owns models and runs, and
   many clients (the CLI, HTTP clients, your nodes) share them. Runs
-  outlive their clients and conversations survive restarts. Use it
+  outlive their clients until the release restarts. Use it
   when the model is a shared service.

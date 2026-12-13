@@ -6,6 +6,27 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+### Removed / Breaking
+
+After `erllama_server 0.3.0` (`v0.15.0`), the release focuses on inference,
+tensor-parallel serving and model operations.
+
+- Removed the interactive chat UI, coding agent, workspace and shell tools,
+  ACP, MCP clients and `/mcp`, the conversation store and automatic compaction.
+  Their CLI commands, RPC functions and configuration settings are gone.
+  Clients now execute tool calls and manage their own context window.
+- `start_run/1` returns only the run ID. Send the full message history
+  with each run. Run events and listings no longer carry `conversation_id`
+  or compaction phases. Use `erllama cancel JOB` to stop work after leaving
+  the CLI.
+- The RPC API advances from 1 to 2. `hello/1` rejects the 0.3.0 CLI
+  with `incompatible_api`. Use the CLI shipped with the release.
+- The HTTP `/status` API advances from 2 to 3. Both `/status` and
+  `erllama status` drop the `agents` and `mcp` fields.
+- OpenAI Responses still supports `previous_response_id`. New snapshots
+  contain the messages and cache key in one file. The server does not
+  import the conversation logs or response references written by 0.3.0.
+
 ## [0.3.0] - 2026-12-09
 
 ### Upgrading

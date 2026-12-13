@@ -146,7 +146,7 @@ finish(#{run := Run} = Ctx, Send, R, Acc) ->
      || {I, C} <- erllama_server_openai_responses:indexed(maps:get(tool_calls, R, []))
     ]),
     Obj = erllama_server_openai_responses:response_object(Ctx, R),
-    ok = erllama_server_openai_responses:keep(Ctx, Obj),
+    ok = erllama_server_openai_responses:keep(Ctx, Obj, R),
     run_steps(
         TextSteps ++ CallSteps ++
             [fun(A) -> Send(terminal(Obj), #{<<"response">> => Obj}, A) end],

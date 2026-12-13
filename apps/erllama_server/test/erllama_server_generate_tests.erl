@@ -165,7 +165,6 @@ reply_with_calls_is_a_valid_history_message_test() ->
         },
         Reply
     ),
-    %% What the conversation stores is accepted again as input.
     ?assertEqual({ok, Reply}, ?G:message(Reply)).
 
 reply_without_calls_is_plain_text_test() ->

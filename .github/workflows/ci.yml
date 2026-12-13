@@ -7,6 +7,8 @@ on:
     branches: [main]
 
 jobs:
+  # Cache native builds and downloads. Restoring the umbrella _build can
+  # leave BEAM files for deleted modules in XRef and releases.
   # ----- Static checks: run first, fail fast --------------------------------
   xref:
     name: XRef
@@ -20,7 +22,6 @@ jobs:
       - uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-ubuntu-24.04-otp-28-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}
@@ -109,7 +110,6 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-${{ matrix.os }}-otp-${{ matrix.otp }}-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}
@@ -152,7 +152,6 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-${{ matrix.os }}-otp-${{ matrix.otp }}-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}
@@ -175,7 +174,6 @@ jobs:
       - uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-ubuntu-24.04-otp-28-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}
@@ -197,7 +195,6 @@ jobs:
       - uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-ubuntu-24.04-otp-28-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}
@@ -231,7 +228,6 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-${{ matrix.os }}-otp-28-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}
@@ -260,7 +256,6 @@ jobs:
         uses: actions/cache@v5
         with:
           path: |
-            _build
             apps/erllama/_build
             ~/.cache/rebar3
           key: build-ubuntu-24.04-otp-28-${{ hashFiles('rebar.lock', 'apps/erllama/c_src/llama.cpp/CMakeLists.txt', 'apps/erllama/c_src/llama.cpp/.version') }}

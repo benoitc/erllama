@@ -2,7 +2,7 @@
 %%
 %% Use a running erllama_server release from your own Erlang node, over
 %% distribution, through its service API (erllama_server_api). The
-%% release owns the model, the conversation and the run; this node only
+%% release owns the model and the run; this node only
 %% starts work and reads events, so it can leave and come back.
 %%
 %%   {ok, Run} = service_client:start(Node, <<"qwen">>, <<"Count to fifty.">>),
@@ -15,6 +15,7 @@
 
 -export([connect/1, start/3, start/4, follow/3, status/1, inspect/2, cancel/2]).
 
+-define(API_VSN, 2).
 -define(ACK_EVERY, 32).
 
 %% Connect this node to the release (`Node' such as
@@ -22,16 +23,20 @@
 -spec connect(node()) -> ok | {error, term()}.
 connect(Node) ->
     case net_kernel:connect_node(Node) of
-        true -> ok;
-        false -> {error, {unreachable, Node}}
+        true ->
+            case erpc:call(Node, erllama_server_api, hello, [?API_VSN]) of
+                {ok, _} -> ok;
+                {error, _} = E -> E
+            end;
+        false ->
+            {error, {unreachable, Node}}
     end.
 
 -spec start(node(), binary(), binary()) -> {ok, binary()} | {error, term()}.
 start(Node, Model, Prompt) ->
     start(Node, Model, Prompt, #{}).
 
-%% One chat turn, in a new conversation unless `conversation_id' is in
-%% `Opts'. The run goes on whatever happens to this node.
+%% One independent run. The release keeps generating if this client exits.
 -spec start(node(), binary(), binary(), map()) -> {ok, binary()} | {error, term()}.
 start(Node, Model, Prompt, Opts) ->
     Spec = maps:merge(

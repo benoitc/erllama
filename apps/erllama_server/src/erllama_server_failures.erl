@@ -10,12 +10,10 @@
 %%
 %% A bounded ring in a protected ETS table: readers go to ETS, writes
 %% are casts to this process. A count per kind is kept for metrics.
-%% Nothing here survives a restart; the conversation logs carry what
-%% must.
 
 -behaviour(gen_server).
 
--export([start_link/0, record/3, record/4, recent/1, counts/0]).
+-export([start_link/0, record/3, recent/1, counts/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -define(TAB, ?MODULE).
@@ -26,58 +24,28 @@
 -define(MAX, 200).
 -define(REASON_BYTES, 300).
 
--type kind() ::
-    run_failed
-    | model_down
-    | turn_failed
-    | tool_crashed
-    | tool_timed_out
-    | agent_down
-    | mcp_down
-    | mcp_call_failed
-    | recovered.
+-type kind() :: run_failed | model_down.
 -export_type([kind/0]).
 
 -spec start_link() -> {ok, pid()} | {error, term()}.
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
-%% `Subject' is the job or resource the failure belongs to (a run or
-%% agent id, a model, an MCP server). record/3 says what the release
-%% does about a failure of that kind; record/4 says it explicitly.
 -spec record(kind(), binary(), term()) -> ok.
 record(Kind, Subject, Reason) ->
-    record(Kind, Subject, Reason, outcome(Kind)).
-
-outcome(run_failed) ->
-    <<"the run ended with an error event; other runs went on">>;
-outcome(model_down) ->
-    <<"its runs ended with an error; the next request loads it again">>;
-outcome(turn_failed) ->
-    <<"the turn ended; the session kept running">>;
-outcome(tool_crashed) ->
-    <<"the call got an error result and the turn went on">>;
-outcome(tool_timed_out) ->
-    <<"its process group was killed; the call got an error result">>;
-outcome(agent_down) ->
-    <<"the session ended; its conversation was released and other jobs went on">>;
-outcome(mcp_call_failed) ->
-    <<"the call got an error result; the server's state is checked at its next refresh">>;
-outcome(mcp_down) ->
-    <<"its tools were withdrawn; the release reconnects with backoff">>;
-outcome(recovered) ->
-    <<"the conversation was repaired">>.
-
--spec record(kind(), binary(), term(), binary()) -> ok.
-record(Kind, Subject, Reason, Outcome) ->
     Entry = #{
         at => erlang:system_time(millisecond),
         kind => Kind,
         subject => Subject,
         reason => format(Reason),
-        outcome => Outcome
+        outcome => outcome(Kind)
     },
     gen_server:cast(?MODULE, {record, Entry}).
+
+outcome(run_failed) ->
+    <<"the run ended with an error event; other runs went on">>;
+outcome(model_down) ->
+    <<"its runs ended with an error; the next request loads it again">>.
 
 %% The last `N' failures, newest first.
 -spec recent(non_neg_integer()) -> [map()].

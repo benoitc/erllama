@@ -6,7 +6,7 @@ terminal, to follow or cancel them, to point the CLI at a release on
 another node or machine, and to understand what the CLI reports when
 something goes wrong.
 
-The release owns everything: models, KV state, conversations and runs.
+The release owns models, KV state and runs.
 The CLI only sends commands and prints the events it receives, so
 closing the terminal never stops a generation, unloads a model or
 stops the release.
@@ -24,67 +24,18 @@ $R/bin/erllama status
 `load` registers a GGUF file on the release machine and loads it;
 `pull` downloads one. See [Managing models](models.md).
 
-## Run a chat turn
+## Stream a single request
 
 ```bash
 $R/bin/erllama run tiny "Say hello in one short sentence."
 $R/bin/erllama run tiny --max-tokens 400 "Write a short story about a cat."
-$R/bin/erllama chat tiny
 ```
 
-Each `run` is one turn of a conversation, and the tokens stream to your
-terminal as the model produces them. Pass `--conversation ID` to add a
-turn to an existing conversation: the release prompts the model with
-the whole history and passes the previous turn's cache key, so the
-cache can restore the shared prefix instead of recomputing it.
-A conversation runs one turn at a time.
-
-## Chat
-
-```bash
-$R/bin/erllama chat tiny
-> Plan a picnic for four.
-...
-> /fork
-[going on in conv_19be..., a copy of conv_7f3a...]
-> /quit
-```
-
-- A line ending in `\` goes on to the next line; `"""` on its own
-  line starts a block that runs to the next `"""`.
-- In a terminal, the reply streams as it is generated. Reasoning shows
-  dimmed. While the release loads the model, compacts the conversation
-  or prefills the prompt, a status line counts the seconds.
-
-| Command | Does |
-|---|---|
-| `/new` | the next message starts a new conversation |
-| `/sessions` | lists the conversations |
-| `/switch ID` | continues conversation `ID` |
-| `/fork` | goes on in a copy of the current conversation |
-| `/compact` | shortens the current conversation now |
-| `/help` | lists the commands |
-| `/quit` | leaves (so does the end of input) |
-
-## Ctrl-C
-
-In a terminal, Ctrl-C acts on what is running, never on the release:
-
-| While | Ctrl-C |
-|---|---|
-| `run` or a `chat` turn streams | cancels the run; the turn is not added to the conversation |
-| an `agent` turn runs | interrupts the turn; the session stays |
-| `pull` downloads | cancels it; the part already downloaded is kept for the next pull |
-| `attach` follows a run | detaches; the run goes on |
-| you type at a prompt | drops the line |
-| anything else | leaves the CLI |
-
-- During a turn, a second Ctrl-C leaves the CLI. The release keeps
-  what it was doing.
-- Wait for the prompt before you type the next message: keys pressed
-  while a reply streams are not kept.
-- Closing the terminal ends only the CLI. Runs, sessions and loaded
-  models stay on the release.
+Each `run` sends a fresh request and streams the reply. For multi-turn
+requests, pass the full `messages` list to `erllama_server_api:start_run/1`
+or use [OpenAI Responses](http.md#openai-responses) with
+`previous_response_id`. A client that receives a tool call is responsible
+for executing it and passing the result back.
 
 ## Detach, reattach, cancel
 
@@ -101,8 +52,7 @@ $R/bin/erllama result "$RUN"
 - `attach` prints the run from an event sequence number (`--from`,
   default 0) to its end. If you press Ctrl-C or lose the connection,
   the run keeps going, and you can attach again.
-- `cancel` stops the generation. The run ends with `[cancelled]` and
-  the turn is not added to its conversation.
+- `cancel` stops the generation. The run ends with `[cancelled]`.
 - `result` prints a finished run's text, finish reason and token
   counts. The release keeps finished runs for `run_retention_ms`
   (default 5 minutes), then drops them.
@@ -182,9 +132,8 @@ ERLLAMA_DIST_OPTFILE=$HOME/.erllama/ssl_dist.conf \
     bin/erllama status
 ```
 
-The release carries the `ssl` application for this. Agent tools that
-read or write files always run on the release machine: a workspace is
-a path on that machine, and the CLI never uploads your local files.
+The release includes the `ssl` application. Paths passed to `load` refer
+to files on the release machine.
 
 ## Events you receive
 
@@ -199,9 +148,8 @@ A run:
 
 | Type | When |
 |---|---|
-| `started` | the run begins: `run_id`, `conversation_id`, `model` |
+| `started` | the run begins with `run_id` and `model` |
 | `loading` | its model is not loaded yet and is being loaded |
-| `compacting`, `compacted` | its conversation is shortened first (see [Conversations](conversations.md)) |
 | `token` | a piece of the reply's content |
 | `thinking` | a piece of the reasoning |
 | `tool_call` | a parsed tool call (the run never executes it) |
@@ -209,22 +157,6 @@ A run:
 | `done` | terminal: the result, with `finish_reason`, the text, tool calls and stats |
 | `cancelled` | terminal: the run was cancelled |
 | `error` | terminal: `#{error => Reason}` |
-
-An agent session (see [Agent sessions](agent.md)):
-
-| Type | When |
-|---|---|
-| `started` | the session begins: `agent_id`, `conversation_id`, `model`, `workspace` |
-| `turn_started` | a turn begins with its `input` |
-| `compacting`, `compacted` | the conversation is shortened at the start of a turn, or on request |
-| `round` | a generation round of the turn begins |
-| `token`, `thinking`, `tool_call` | the round's reply, as for a run |
-| `approval_request` | a call waits for `agent_approve/3`: `call_id`, `name`, `arguments` |
-| `tool_started` | a call runs: `call_id`, `name`, `arguments` |
-| `tool_output` | live foreground shell output: `call_id`, UTF-8 `output`, and `omitted` (bytes skipped before this chunk) |
-| `tool_result` | a call finished: `call_id`, `name`, `ok`, a preview of the `output` |
-| `turn_done` | the turn ended: `rounds`, `tokens` and its `reason` |
-| `done` | terminal: the session stopped |
 
 A download (`pull`):
 
@@ -242,16 +174,14 @@ A download (`pull`):
 | `the release speaks API version S and this client C` | the CLI comes from another build; use the `bin/erllama` shipped with the release |
 | `has no erllama service API` | the node runs but is not an erllama_server release, or an older one |
 | `model M is not loaded` | load it first, or check `erllama models` |
-| `the conversation already has a run in progress` | wait for it, cancel it, or use another conversation |
 | `the release is running its maximum number of runs` | `max_active_runs` runs are generating; try again later |
 
 ## Notes
 
 - The CLI never starts the inference application or loads the NIF; it
   runs on the release's bundled runtime when the release has one.
-- The CLI and the release check each other's API version on every
-  connection. The CLI, other Erlang nodes and the HTTP adapters all go
-  through the same service API, the module `erllama_server_api`.
-- When the CLI's input is not a terminal (a pipe, a script), Ctrl-C
-  ends the CLI at once and the release keeps any run going; use
-  `erllama cancel` to stop it.
+- The CLI calls `hello(2)` on every connection. A 0.3.0 CLI sends
+  version 1 and receives an `incompatible_api` error. The CLI, other Erlang
+  nodes and the HTTP adapters use the same `erllama_server_api` module.
+- Ctrl-C exits the CLI. The release keeps the job running until it
+  finishes or you call `erllama cancel JOB`.

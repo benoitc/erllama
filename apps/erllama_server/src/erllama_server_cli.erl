@@ -10,16 +10,13 @@
 %% or loads its NIF.
 
 -export([main/1, run/1, parse_opts/2, format_error/1]).
-%% For erllama_server_cli_agent.
--export([reply/2, fail/1, usage/1, to_bin/1, print_event/1, follow/3, follow_cancelling/2]).
 
 -define(USAGE, [
     "usage: erllama <command> [options]\n",
     "\n",
     "commands:\n",
     "  ping                          check that the release is running\n",
-    "  status                        what runs, waits and failed: models, runs,\n",
-    "                                agents, MCP servers, cache, recent failures\n",
+    "  status                        models, runs, cache and recent failures\n",
     "  models                        the registry's models and what is loaded\n",
     "  pull SOURCE [--name NAME] [--sha256 HEX] [--detach]\n",
     "                                download a model: hf://ORG/REPO[:QUANT],\n",
@@ -34,34 +31,14 @@
     "  cp SRC DST                    a second name for a model\n",
     "  rm MODEL                      remove a model (deletes downloaded files)\n",
     "  default MODEL                 the model used when none is named\n",
-    "  run MODEL [--conversation ID] [--max-tokens N] [--detach] PROMPT...\n",
+    "  run MODEL [--max-tokens N] [--detach] PROMPT...\n",
     "                                one chat turn, streamed\n",
-    "  chat MODEL [--conversation ID] [--max-tokens N]\n",
-    "                                chat line by line; /help lists the commands\n",
-    "  agent MODEL --workspace PATH | --conversation ID [--yes | --read-only] [--max-rounds N]\n",
-    "  agent --attach AGENT          go back to a running session: its pending\n",
-    "                                approvals and tools, then its latest turn\n",
-    "                                work with tools in PATH on the release machine;\n",
-    "                                /help lists the commands of a session\n",
-    "  agents                        list the agent sessions\n",
-    "  agent-stop AGENT              end an agent session\n",
-    "  mcp [tools | resources SERVER | read SERVER URI | prompts SERVER\n",
-    "      | prompt SERVER NAME [KEY=VALUE ...]]\n",
-    "                                the MCP servers agent sessions use\n",
-    "  acp [--model MODEL] [--workspace PATH] [--yes | --read-only]\n",
-    "                                run as an ACP agent on standard input/output,\n",
-    "                                for agent clients (Zed, OpenCode, ...); the\n",
-    "                                client's working directory is the workspace\n",
-    "  conversations                 list the conversations (kept across restarts)\n",
-    "  conversation show|export|fork|compact|rm|attach ID [--format json|md]\n",
-    "                                read, export, copy, shorten or delete a\n",
-    "                                conversation, or follow what runs in it\n",
     "  runs                          list the runs and downloads the release holds\n",
-    "  inspect JOB                   a run or agent session in detail: phase,\n",
-    "                                approvals, tools, background jobs, budgets\n",
+    "  inspect JOB                   details of a run or download\n",
     "  attach JOB [--from SEQ]       follow a run or download from an event sequence\n",
     "  cancel JOB                    cancel a run or download\n",
     "  result JOB                    print a finished run's or download's result\n",
+    "  help                          list commands and options\n",
     "  --version                     print the client version\n",
     "\n",
     "The release node is ERLLAMA_NODE (default erllama_server@127.0.0.1);\n",
@@ -71,19 +48,19 @@
 -spec main([string()]) -> no_return().
 main(Args) ->
     ok = log_to_stderr(),
-    %% A terminal: Ctrl-C is handled here (see erllama_server_cli_term).
-    _ = erllama_server_cli_term:start(),
     {Code, Output} = run(Args),
-    ok = erllama_server_cli_term:finish(),
-    %% A command with no output (acp' spoke through its own writer and
-    %% the client may have gone away) must not touch standard output.
-    safe_put(Output),
+    ok = safe_put(standard_io, Output),
     halt(Code).
 
-%% Write a command's output, but not when there is none: the device
-%% may already be closed, and an io request on it never returns.
-safe_put([]) -> ok;
-safe_put(Output) -> ok = erllama_server_cli_term:safe_put(standard_io, Output).
+%% A downstream reader such as head(1) may close its pipe early.
+safe_put(Dev, Data) ->
+    try
+        io:put_chars(Dev, Data)
+    catch
+        error:_ -> erlang:halt(0, [{flush, false}])
+    end.
+
+err(Data) -> safe_put(standard_error, Data).
 
 %% Diagnostics go to standard error: standard output is the command's
 %% result, and may be a pipe its reader closes.
@@ -153,41 +130,7 @@ command("default") ->
 command("unload") ->
     {[], fun unload/4};
 command("run") ->
-    {[{"--detach", detach, flag} | turn_opts()], fun run_turn/4};
-command("chat") ->
-    {turn_opts(), fun erllama_server_cli_chat:chat/4};
-command("agent") ->
-    {
-        [
-            {"--workspace", workspace, string},
-            {"--conversation", conversation_id, string},
-            {"--attach", attach, string},
-            {"--yes", yes, flag},
-            {"--read-only", read_only, flag},
-            {"--max-rounds", max_rounds, int}
-        ],
-        fun erllama_server_cli_agent:agent/4
-    };
-command("agents") ->
-    {[], fun erllama_server_cli_agent:agents/4};
-command("agent-stop") ->
-    {[], fun erllama_server_cli_agent:stop/4};
-command("mcp") ->
-    {[], fun erllama_server_cli_mcp:mcp/4};
-command("acp") ->
-    {
-        [
-            {"--model", model, string},
-            {"--workspace", workspace, string},
-            {"--yes", yes, flag},
-            {"--read-only", read_only, flag}
-        ],
-        fun erllama_server_cli_acp:acp/4
-    };
-command("conversations") ->
-    {[], fun erllama_server_cli_conv:list/4};
-command("conversation") ->
-    {[{"--format", format, string}], fun erllama_server_cli_conv:conversation/4};
+    {[{"--detach", detach, flag}, {"--max-tokens", response_tokens, int}], fun run_turn/4};
 command("runs") ->
     {[], fun runs/4};
 command("inspect") ->
@@ -200,9 +143,6 @@ command("result") ->
     {[], fun result/4};
 command(_) ->
     undefined.
-
-turn_opts() ->
-    [{"--conversation", conversation_id, string}, {"--max-tokens", response_tokens, int}].
 
 with_release(Fun) ->
     case erllama_server_client:connect() of
@@ -265,8 +205,7 @@ pull(Node, _Info, Opts, [Source]) ->
         {ok, #{job_id := Id}} when is_map_key(detach, Opts) ->
             {0, [Id, "\n"]};
         {ok, #{job_id := Id}} ->
-            %% Ctrl-C cancels the download; the part file is kept.
-            follow_cancelling(Node, Id);
+            follow(Node, Id, 0);
         {error, Reason} ->
             fail(Reason)
     end;
@@ -310,7 +249,7 @@ run_turn(Node, _Info, Opts, [Model | [_ | _] = Words]) ->
         {ok, #{run_id := RunId}} when is_map_key(detach, Opts) ->
             {0, [RunId, "\n"]};
         {ok, #{run_id := RunId}} ->
-            follow_cancelling(Node, RunId);
+            follow(Node, RunId, 0);
         {error, Reason} ->
             fail(Reason)
     end;
@@ -318,16 +257,11 @@ run_turn(_, _, _, _) ->
     usage("run").
 
 start_turn(Node, Model, Text, Opts) ->
-    Spec0 = #{
+    Spec = #{
         model => list_to_binary(Model),
         messages => [#{role => user, content => Text}],
         opts => maps:with([response_tokens], Opts)
     },
-    Spec =
-        case Opts of
-            #{conversation_id := C} -> Spec0#{conversation_id => to_bin(C)};
-            _ -> Spec0
-        end,
     erllama_server_client:call(Node, start_run, [Spec]).
 
 runs(Node, _Info, _Opts, []) ->
@@ -344,19 +278,9 @@ inspect(_, _, _, _) ->
     usage("inspect").
 
 attach(Node, _Info, Opts, [RunId]) ->
-    %% Ctrl-C detaches: the run goes on.
-    erllama_server_cli_term:interrupt(
-        fun detach/0,
-        fun() -> follow(Node, list_to_binary(RunId), maps:get(from, Opts, 0)) end
-    );
+    follow(Node, list_to_binary(RunId), maps:get(from, Opts, 0));
 attach(_, _, _, _) ->
     usage("attach").
-
--spec detach() -> no_return().
-detach() ->
-    erllama_server_cli_term:err("[detached; the run goes on]\n"),
-    ok = erllama_server_cli_term:finish(),
-    halt(0).
 
 cancel(Node, _Info, _Opts, [RunId]) ->
     reply(erllama_server_client:call(Node, cancel, [list_to_binary(RunId)]), fun(_) -> "" end);
@@ -375,14 +299,6 @@ result(_, _, _, _) ->
 %% Streaming
 %% -----------------------------------------------------------------------------
 
-%% Follow a job to its end; Ctrl-C cancels it.
--spec follow_cancelling(node(), binary()) -> {non_neg_integer(), iodata()}.
-follow_cancelling(Node, Id) ->
-    erllama_server_cli_term:interrupt(
-        fun() -> erllama_server_client:call(Node, cancel, [Id]) end,
-        fun() -> follow(Node, Id, 0) end
-    ).
-
 follow(Node, RunId, Cursor) ->
     case erllama_server_client:follow(Node, RunId, Cursor, fun print_event/1) of
         {ok, #{type := done, data := #{model := #{name := Name}}}} ->
@@ -398,32 +314,21 @@ follow(Node, RunId, Cursor) ->
     end.
 
 print_event(#{type := token, data := Bin}) ->
-    erllama_server_cli_term:out(Bin);
-print_event(#{type := thinking, data := Bin}) ->
-    erllama_server_cli_term:dim(Bin);
-print_event(#{type := started}) ->
-    erllama_server_cli_term:status("waiting");
+    safe_put(standard_io, Bin);
 print_event(#{type := loading, data := #{model := M}}) ->
-    ok = erllama_server_cli_term:status("loading"),
-    erllama_server_cli_term:err(io_lib:format("[loading ~ts]~n", [M]));
-print_event(#{type := compacting}) ->
-    ok = erllama_server_cli_term:status("compacting"),
-    erllama_server_cli_term:err("[compacting the conversation]\n");
-print_event(#{type := compacted, data := #{before := B, 'after' := A}}) ->
-    ok = erllama_server_cli_term:status("prefill"),
-    erllama_server_cli_term:err(io_lib:format("[compacted: ~b messages, now ~b]~n", [B, A]));
+    err(io_lib:format("[loading ~ts]~n", [M]));
 print_event(#{type := tool_call, data := #{name := N}}) ->
-    erllama_server_cli_term:err(["\n[call ", N, "]\n"]);
+    err(["\n[call ", N, "]\n"]);
 print_event(#{type := progress, data := #{file := F, done := D, total := T}}) ->
-    erllama_server_cli_term:err(["\r", erllama_server_cli_format:progress_line(F, D, T)]);
+    err(["\r", erllama_server_cli_format:progress_line(F, D, T)]);
 print_event({gap, Wanted, Oldest}) ->
-    erllama_server_cli_term:err(
+    err(
         io_lib:format("~n[events ~b to ~b are no longer held by the release]~n", [
             Wanted, Oldest - 1
         ])
     );
 print_event({reconnecting, _}) ->
-    erllama_server_cli_term:err("\n[connection lost, reconnecting]\n");
+    err("\n[connection lost, reconnecting]\n");
 print_event(_) ->
     ok.
 
@@ -473,8 +378,6 @@ request_error(not_found) ->
     "no such run (finished runs are kept for a while, then dropped)";
 request_error(running) ->
     "the run has not finished; use erllama attach to follow it";
-request_error(conversation_busy) ->
-    "the conversation already has a run in progress";
 request_error(too_many_runs) ->
     "the release is running its maximum number of runs; try again later";
 request_error(timeout) ->

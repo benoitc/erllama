@@ -14,7 +14,7 @@
 status(_Req) ->
     {ok, S} = erllama_server_api:status(),
     erllama_server_http_kit:json(200, (jsonable(S))#{
-        api := 2, groups => erllama_server_group_status:groups()
+        api := 3, groups => erllama_server_group_status:groups()
     }).
 
 %% Status values include terms JSON has no form for (error reasons,

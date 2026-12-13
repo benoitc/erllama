@@ -46,9 +46,11 @@
     anthropic_message/1,
     anthropic_stream/1,
     anthropic_errors_and_count/1,
+    real_model_responses_restart/1,
     responses_chain/1,
     responses_branch/1,
     responses_stream/1,
+    responses_storage_failure/1,
     responses_cancelled_and_stored/1,
     responses_cancelled_not_stored/1,
     responses_client_gone_and_stored/1,
@@ -98,9 +100,11 @@ all() ->
         anthropic_message,
         anthropic_stream,
         anthropic_errors_and_count,
+        real_model_responses_restart,
         responses_chain,
         responses_branch,
         responses_stream,
+        responses_storage_failure,
         responses_cancelled_and_stored,
         responses_cancelled_not_stored,
         responses_client_gone_and_stored,
@@ -657,14 +661,13 @@ ops_endpoints(Config) ->
     ?assertNotEqual(nomatch, binary:match(M, <<"erllama_server_waiting_runs 0">>)),
     %% What runs, waits and failed, as JSON.
     {200, St} = get(Config, <<"/status">>),
+    ?assertEqual(#{}, maps:with([<<"agents">>, <<"mcp">>], decode(St))),
     ?assertMatch(
         #{
-            <<"api">> := 2,
+            <<"api">> := 3,
             <<"groups">> := [],
             <<"models">> := [_, _],
             <<"runs">> := #{},
-            <<"agents">> := [],
-            <<"mcp">> := _,
             <<"cache">> := #{<<"misses">> := _},
             <<"failures">> := _
         },
@@ -1241,9 +1244,7 @@ responses_branch(Config) ->
         Id
     end,
     UserInputs = fun(RespId) ->
-        <<"resp_", Hex/binary>> = RespId,
-        {ok, #{conversation_id := Conv}} = erllama_server_api:run(<<"run_", Hex/binary>>),
-        {ok, #{messages := Msgs}} = erllama_server_api:conversation(Conv),
+        {ok, Msgs, _} = erllama_server_responses:continue(RespId),
         [C || #{role := <<"user">>, content := C} <- Msgs]
     end,
     R = Post(<<"FIRST">>, undefined),
@@ -1252,9 +1253,33 @@ responses_branch(Config) ->
     ?assertEqual([<<"FIRST">>, <<"BRANCH_A">>], UserInputs(A)),
     ?assertEqual([<<"FIRST">>, <<"BRANCH_B">>], UserInputs(B)),
     %% Continuing a branch again extends that branch only.
+    ok = erllama_server_responses:delete(R),
     A2 = Post(<<"A_AGAIN">>, A),
     ?assertEqual([<<"FIRST">>, <<"BRANCH_A">>, <<"A_AGAIN">>], UserInputs(A2)),
     ?assertEqual([<<"FIRST">>, <<"BRANCH_B">>], UserInputs(B)).
+
+responses_storage_failure(Config) ->
+    %% A regular file blocks snapshot writes even when tests run as root.
+    ok = file:write_file(filename:join(?config(dir, Config), "responses"), <<>>),
+    {ok, Model} = erllama:load_model(<<"storage_failure">>, #{
+        backend => erllama_model_stub, stub_reply => <<"hello">>
+    }),
+    Path = <<"/v1/responses">>,
+    Req = #{<<"model">> => Model, <<"input">> => <<"hi">>, <<"max_output_tokens">> => 20},
+    {200, Body} = post(Config, Path, Req),
+    {200, Stream} = post(Config, Path, Req#{<<"stream">> => true}),
+    {<<"response.completed">>, #{<<"response">> := Final}} = lists:last(events(Stream)),
+    lists:foreach(
+        fun(Obj) ->
+            #{
+                <<"id">> := Id,
+                <<"status">> := <<"completed">>,
+                <<"output">> := [#{<<"content">> := [#{<<"text">> := <<"hello">>}]}]
+            } = Obj,
+            ?assertMatch({404, _}, get(Config, <<Path/binary, "/", Id/binary>>))
+        end,
+        [decode(Body), Final]
+    ).
 
 responses_stream(Config) ->
     {200, Body} = post(Config, <<"/v1/responses">>, #{
@@ -1405,6 +1430,7 @@ responses_continue_after_a_cancelled_turn(Config) ->
     ),
     #{<<"id">> := B} = ObjB,
     ?assertNotEqual(<<>>, TextB),
+    ?assertEqual(erllama_server_responses:continue(A), erllama_server_responses:continue(B)),
     {200, GotB} = get(Config, <<"/v1/responses/", B/binary>>),
     ?assertEqual(ObjB, decode(GotB)),
     {200, RC} = post(Config, <<"/v1/responses">>, #{
@@ -1414,8 +1440,7 @@ responses_continue_after_a_cancelled_turn(Config) ->
         <<"max_output_tokens">> => 2
     }),
     #{<<"id">> := C, <<"output">> := [#{<<"content">> := [#{<<"text">> := TextC}]}]} = decode(RC),
-    {ok, #{conversation_id := Conv}} = erllama_server_api:run(run_of(C)),
-    {ok, #{messages := Msgs}} = erllama_server_api:conversation(Conv),
+    {ok, Msgs, _} = erllama_server_responses:continue(C),
     ?assertEqual([<<"TURN_A">>, <<"TURN_C">>], [M || #{role := <<"user">>, content := M} <- Msgs]),
     ?assertEqual([TextA, TextC], [M || #{role := <<"assistant">>, content := M} <- Msgs]).
 
@@ -1610,6 +1635,29 @@ real_model_anthropic_tools(Config) ->
                 ct:log("no tool use: ~p", [Other]),
                 {skip, "the model's template synthesizes no tool grammar"}
         end
+    end).
+
+%% The server restarts while the inference engine and its KV cache stay up.
+real_model_responses_restart(Config) ->
+    with_real_model(<<"real_restart">>, fun(Id) ->
+        Path = <<"/v1/responses">>,
+        Text = binary:copy(<<"The river runs north past the old mill and the stone bridge. ">>, 60),
+        Req = #{<<"model">> => Id, <<"max_output_tokens">> => 8},
+        {200, First} = post(Config, Path, Req#{<<"input">> => <<Text/binary, "Name a colour.">>}),
+        #{<<"id">> := Parent} = decode(First),
+        {ok, History, Key} = erllama_server_responses:continue(Parent),
+        ?assertMatch(<<_:256>>, Key),
+        ok = application:stop(erllama_server),
+        {ok, _} = application:ensure_all_started(erllama_server),
+        ?assertEqual({ok, History, Key}, erllama_server_responses:continue(Parent)),
+        Port = integer_to_binary(erllama_server_http:port()),
+        NewConfig = [{base, <<"http://127.0.0.1:", Port/binary>>} | Config],
+        {200, Second} = post(NewConfig, Path, Req#{
+            <<"previous_response_id">> => Parent, <<"input">> => <<"And another?">>
+        }),
+        #{<<"id">> := Child} = decode(Second),
+        {ok, #{cache_hit_kind := Kind}} = erllama_server_api:result(run_of(Child)),
+        ?assertNotEqual(cold, Kind)
     end).
 
 real_model_responses_tools(Config) ->

@@ -1,9 +1,10 @@
 # erllama_server: feature record
 
-What the server implements, what is outstanding and how each part was
-validated, phase by phase. A phase is only marked done when its
-required behaviour is implemented and tested. The lasting design
-decisions are in
+This historical record covers development through 0.3.0. The sections
+on interactive commands, agents, MCP, conversations and compaction
+describe retired features. For current behaviour see the
+[server README](../README.md) and [changelog](../CHANGELOG.md).
+The current design decisions are in
 [internals/server-design.md](../../../internals/server-design.md); the
 library's own record is in
 [apps/erllama/doc/features.md](../../erllama/doc/features.md).
