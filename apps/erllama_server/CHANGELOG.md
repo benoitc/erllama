@@ -6,10 +6,13 @@ this project adheres to [Semantic Versioning](https://semver.org).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Removed / Breaking
 
-After `erllama_server 0.3.0` (`v0.15.0`), the release focuses on inference,
-tensor-parallel serving and model operations.
+Built on erllama 0.15.1, the release focuses on inference, tensor-parallel
+serving and the operations CLI ([#150](https://github.com/benoitc/erllama/pull/150)).
+Upgrading from `erllama_server 0.3.0` (`v0.15.0`) requires the following changes.
 
 - Removed the interactive chat UI, coding agent, workspace and shell tools,
   ACP, MCP clients and `/mcp`, the conversation store and automatic compaction.
@@ -26,6 +29,14 @@ tensor-parallel serving and model operations.
 - OpenAI Responses still supports `previous_response_id`. New snapshots
   contain the messages and cache key in one file. The server does not
   import the conversation logs or response references written by 0.3.0.
+
+### Fixed
+
+- If saving an OpenAI Responses snapshot fails, the server logs a warning
+  and still delivers the completed HTTP response or final stream event.
+  The unsaved response ID cannot be retrieved or continued.
+- The CLI now explains that stopping one rank stops the entire split
+  model group.
 
 ## [0.3.0] - 2026-12-09
 
