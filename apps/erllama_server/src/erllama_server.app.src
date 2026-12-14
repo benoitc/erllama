@@ -3,7 +3,7 @@
 %%
 {application, erllama_server, [
     {description, "erllama server release: inference, tensor parallelism and model management"},
-    {vsn, "0.3.0"},
+    {vsn, "0.4.0"},
     {registered, [
         erllama_server_sup,
         erllama_server_failures,

@@ -77,7 +77,7 @@ Add it to `rebar.config`:
 
 ```erlang
 {deps, [
-    {erllama, "~> 0.15"}
+    {erllama, "~> 0.15.1"}
 ]}.
 ```
 

@@ -12,7 +12,7 @@ $R/bin/erllama status
 
 ```text
 release   erllama_server@127.0.0.1
-versions  erllama_server <server-vsn>, erllama <library-vsn>, api 2
+versions  erllama_server 0.4.0, erllama 0.15.1, api 2
 memory    36401 of 49152 MiB used (system)
 models
   demo:latest  running  ctx 8192  2 of 4 sequences busy
